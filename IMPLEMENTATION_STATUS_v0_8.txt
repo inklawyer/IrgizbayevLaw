@@ -1,0 +1,32 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v0.8
+Date: 2026-12-14
+
+Added in v0.8:
+- Financial terms with effective dates for each case or separate assignment.
+- Immutable payment records and allocations to cases/assignments.
+- Distribution snapshots calculated separately for each actual receipt.
+- Tax deduction logic for User / Partner / None contract party scenarios.
+- User share and partner share in basis points; rounding remainder is assigned to partner so shares reconcile exactly.
+- Actual transfers between User and Partner with explicit allocation to distribution records.
+- Outstanding bilateral balances are calculated separately; no automatic netting is performed.
+- Unit tests added for user contract, partner contract, no contract, partial receipts, unequal shares, changed terms and invalid no-contract tax.
+- SQLite finance trigger smoke-test script added.
+
+Money representation:
+- All persisted amounts are integer tiyn (100 tiyn = 1 KZT).
+- Tax/share rates are basis points (100 = 1%).
+- The finance calculation is an internal practice-accounting model based on the approved requirements. It does not determine statutory tax liabilities under Kazakhstan law.
+
+Checks actually performed in this environment:
+- SQLite schema validation: integrity_check = ok.
+- Foreign key check: 0 violations.
+- SQLite finance trigger scenarios: 3 passed (User / Partner / None).
+- C# compilation and xUnit execution: NOT performed; .NET SDK is unavailable in this environment.
+- WPF interface integration: NOT performed.
+- End-to-end payment and transfer workflow: NOT performed.
+
+Known next checks:
+- Compile the full solution with .NET 10 SDK in CI.
+- Run xUnit tests and resolve any compile/runtime issues.
+- Run EF Core integration tests against a temporary SQLite database.
+- Test concurrency, reversal/correction workflows, and dashboard/report aggregation.

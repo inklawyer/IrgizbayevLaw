@@ -1,0 +1,37 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v1.3
+Date: 2026-12-15
+
+Scope of this increment
+- Connected the Court Cases registry to the WPF navigation and local SQLite database.
+- Added listing, client-name/case-number/title filtering, and creation of court cases.
+- Added category selection for criminal (УД), civil (ГД), administrative (АД), and other court matters (ИС).
+- Added case creation fields: client, category, title, court, year, service price, and contract state.
+- Case numbers are allocated by the existing transactional CaseService counter and remain category/year-specific.
+- Connected the Standalone Assignments registry to WPF navigation and local SQLite database.
+- Added listing, client-name/assignment-number/title filtering, and creation of assignments.
+- Assignment creation captures client, description, year, service price, and contract state.
+- Assignment numbers are allocated by the existing transactional AssignmentService counter, independently by year.
+- Added refresh actions and dashboard refresh after creating a record.
+- Search box now filters the active client, case, or assignment registry.
+- New records remain separate: a standalone assignment is not automatically converted into a court case.
+
+Validation performed
+- SQLite integrity_check: ok.
+- Foreign-key violations: 0.
+- Schema: 34 tables and 21 triggers.
+- Finance scenarios: 3 passed.
+- Reversal schema checks: passed.
+- Deadline schema checks: passed.
+- Backup module checks: 8 passed.
+- New work-register validator: passed (four case categories, annual/category-specific case numbering, annual assignment numbering, WPF wiring).
+- App XAML files parsed as XML.
+- ZIP archive integrity checked after packaging.
+
+Not yet verified
+- C# compilation and .NET unit tests were not run because the current environment does not have the .NET SDK.
+- WPF windows and dialogs have not been executed on Windows.
+- Full case/assignment cards, editing, participants, events, statuses, document links, contract links, and finance tabs are not yet connected to the UI.
+- No claim is made that the app is ready for daily use or that an installer has been built.
+
+Important
+These are source-code and structural/schema validations only. The next required engineering gate is a Windows .NET 10 build through GitHub Actions, followed by fixing any reported compiler/runtime errors before expanding the interface.

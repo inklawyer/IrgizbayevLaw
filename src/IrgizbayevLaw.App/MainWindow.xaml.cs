@@ -1,0 +1,391 @@
+using System.Windows;
+using System.Windows.Controls;
+using IrgizbayevLaw.Core.Entities;
+using IrgizbayevLaw.Infrastructure.Database;
+using IrgizbayevLaw.Services.Clients;
+using IrgizbayevLaw.Services.Cases;
+using IrgizbayevLaw.Services.Assignments;
+using IrgizbayevLaw.Services.Deadlines;
+using Microsoft.EntityFrameworkCore;
+
+namespace IrgizbayevLaw.App;
+
+public partial class MainWindow : Window
+{
+    private readonly string _databasePath;
+    private readonly DbContextOptions<PracticeDbContext> _dbOptions;
+
+    public MainWindow(string databasePath)
+    {
+        InitializeComponent();
+        _databasePath = databasePath;
+        _dbOptions = new DbContextOptionsBuilder<PracticeDbContext>()
+            .UseSqlite($"Data Source={_databasePath};Foreign Keys=True;Pooling=True")
+            .Options;
+        Loaded += async (_, _) => await RefreshDashboardAsync();
+    }
+
+    private PracticeDbContext CreateDb() => new(_dbOptions);
+
+    private async Task RefreshDashboardAsync()
+    {
+        try
+        {
+            await using var db = CreateDb();
+            var clients = await db.Clients.CountAsync(x => !x.IsArchived);
+            var cases = await db.Cases.CountAsync(x => !x.IsVoided);
+            var deadlines = await db.Deadlines.CountAsync(x => x.Status != "Completed" && x.Status != "Cancelled");
+            var assignments = await db.Assignments.CountAsync(x => !x.IsVoided);
+            ClientCountText.Text = clients.ToString();
+            CaseCountText.Text = cases.ToString();
+            DeadlineCountText.Text = deadlines.ToString();
+            AssignmentCountText.Text = assignments.ToString();
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить показатели", ex); }
+    }
+
+    private async Task LoadClientsAsync(string query = "")
+    {
+        try
+        {
+            await using var db = CreateDb();
+            var service = new ClientService(db);
+            List<Client> clients;
+            if (string.IsNullOrWhiteSpace(query))
+                clients = await db.Clients.AsNoTracking().Include(x => x.Contacts).Where(x => !x.IsArchived).OrderBy(x => x.FullName).Take(500).ToListAsync();
+            else
+                clients = (await service.SearchAsync(query)).Where(x => !x.IsArchived).ToList();
+            ClientsGrid.ItemsSource = clients.Select(x => new ClientRow(x.FullName, x.Iin ?? "", x.BirthDate ?? "",
+                string.Join("; ", x.Contacts.Select(c => c.ContactValue)), x.Address ?? "")).ToList();
+            ClientResultText.Text = $"Найдено: {clients.Count}";
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить клиентов", ex); }
+    }
+
+    private async Task LoadDeadlinesAsync()
+    {
+        try
+        {
+            await using var db = CreateDb();
+            var service = new DeadlineService(db);
+            await service.GetOverdueAsync();
+            var items = await service.GetOpenAsync();
+            var clientIds = items.SelectMany(x => x.Links).Where(x => x.ClientId.HasValue).Select(x => x.ClientId!.Value).Distinct().ToArray();
+            var caseIds = items.SelectMany(x => x.Links).Where(x => x.CaseId.HasValue).Select(x => x.CaseId!.Value).Distinct().ToArray();
+            var assignmentIds = items.SelectMany(x => x.Links).Where(x => x.AssignmentId.HasValue).Select(x => x.AssignmentId!.Value).Distinct().ToArray();
+            var clients = await db.Clients.Where(x => clientIds.Contains(x.ClientId)).ToDictionaryAsync(x => x.ClientId, x => x.FullName);
+            var cases = await db.Cases.Where(x => caseIds.Contains(x.CaseId)).ToDictionaryAsync(x => x.CaseId, x => x.CaseNumber);
+            var assignments = await db.Assignments.Where(x => assignmentIds.Contains(x.AssignmentId)).ToDictionaryAsync(x => x.AssignmentId, x => x.AssignmentNumber);
+            DeadlinesGrid.ItemsSource = items.Select(x => new DeadlineRow(x.Title, x.DueDate, StatusName(x.Status),
+                LinkName(x.Links.FirstOrDefault(), clients, cases, assignments), x.Description ?? "")).ToList();
+            DeadlineResultText.Text = $"Открытых сроков: {items.Count}";
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить сроки", ex); }
+    }
+
+    private async void Navigate_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        var section = button.Tag?.ToString() ?? "Home";
+        HomePage.Visibility = section == "Home" ? Visibility.Visible : Visibility.Collapsed;
+        ClientsPage.Visibility = section == "Clients" ? Visibility.Visible : Visibility.Collapsed;
+        DeadlinesPage.Visibility = section == "Deadlines" ? Visibility.Visible : Visibility.Collapsed;
+        CasesPage.Visibility = section == "Cases" ? Visibility.Visible : Visibility.Collapsed;
+        AssignmentsPage.Visibility = section == "Assignments" ? Visibility.Visible : Visibility.Collapsed;
+        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" ? Visibility.Collapsed : Visibility.Visible;
+        PageTitle.Text = button.Content?.ToString() ?? "Раздел";
+        ComingSoonTitle.Text = PageTitle.Text;
+        GlobalSearchBox.Text = "";
+        if (section == "Clients") await LoadClientsAsync();
+        else if (section == "Deadlines") await LoadDeadlinesAsync();
+        else if (section == "Cases") await LoadCasesAsync();
+        else if (section == "Assignments") await LoadAssignmentsAsync();
+        else if (section == "Home") await RefreshDashboardAsync();
+    }
+
+    private async void GlobalSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (ClientsPage.Visibility == Visibility.Visible) await LoadClientsAsync(GlobalSearchBox.Text);
+        else if (CasesPage.Visibility == Visibility.Visible) await LoadCasesAsync(GlobalSearchBox.Text);
+        else if (AssignmentsPage.Visibility == Visibility.Visible) await LoadAssignmentsAsync(GlobalSearchBox.Text);
+    }
+
+    private async void AddClient_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ClientEntryWindow { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            await using var db = CreateDb();
+            await new ClientService(db).CreateAsync(new ClientDraft(dialog.FullName, dialog.Iin, dialog.BirthDate, dialog.Address));
+            await LoadClientsAsync();
+            await RefreshDashboardAsync();
+        }
+        catch (DuplicateClientException duplicate)
+        {
+            var match = duplicate.Matches.First();
+            var result = MessageBox.Show($"Возможно, клиент уже существует:\n{match.FullName}\nИИН: {match.Iin ?? "не указан"}\n\nСоздать новую карточку как другого человека?",
+                "Проверка совпадений", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (result != MessageBoxResult.Yes) return;
+            try
+            {
+                await using var db = CreateDb();
+                await new ClientService(db).CreateAsync(new ClientDraft(dialog.FullName, dialog.Iin, dialog.BirthDate, dialog.Address), true);
+                await LoadClientsAsync(); await RefreshDashboardAsync();
+            }
+            catch (Exception ex) { ShowError("Не удалось создать клиента", ex); }
+        }
+        catch (Exception ex) { ShowError("Не удалось создать клиента", ex); }
+    }
+
+    private async Task LoadCasesAsync(string query = "")
+    {
+        try
+        {
+            await using var db = CreateDb();
+            var q = db.Cases.AsNoTracking().Where(x => !x.IsVoided).Include(x => x.Client).AsQueryable();
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                var term = query.Trim();
+                q = q.Where(x => x.CaseNumber.Contains(term) || x.Title.Contains(term) || x.Client!.FullName.Contains(term));
+            }
+            var items = await q.OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Take(1000).ToListAsync();
+            CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.ServicePrice)).ToList();
+            CaseResultText.Text = $"Найдено: {items.Count}";
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить судебные дела", ex); }
+    }
+
+    private async Task LoadAssignmentsAsync(string query = "")
+    {
+        try
+        {
+            await using var db = CreateDb();
+            var q = db.Assignments.AsNoTracking().Where(x => !x.IsVoided).Include(x => x.Client).AsQueryable();
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                var term = query.Trim();
+                q = q.Where(x => x.AssignmentNumber.Contains(term) || x.Title.Contains(term) || x.Client!.FullName.Contains(term));
+            }
+            var items = await q.OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Take(1000).ToListAsync();
+            AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
+            AssignmentResultText.Text = $"Найдено: {items.Count}";
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить отдельные поручения", ex); }
+    }
+
+    private async void AddCase_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new CaseEntryWindow(_databasePath) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            await using var db = CreateDb();
+            var created = await new CaseService(db).CreateAsync(new CaseDraft(dialog.ClientId, dialog.CategoryCode, dialog.TitleValue,
+                dialog.YearValue, dialog.CourtName, dialog.ContractStatus, dialog.ServicePrice));
+            await LoadCasesAsync(); await RefreshDashboardAsync();
+            MessageBox.Show($"Создано судебное дело {created.CaseNumber}.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось создать судебное дело", ex); }
+    }
+
+    private async void AddAssignment_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new AssignmentEntryWindow(_databasePath) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            await using var db = CreateDb();
+            var created = await new AssignmentService(db).CreateAsync(new AssignmentDraft(dialog.ClientId, dialog.TitleValue,
+                dialog.YearValue, null, dialog.ContractStatus, dialog.ServicePrice));
+            await LoadAssignmentsAsync(); await RefreshDashboardAsync();
+            MessageBox.Show($"Создано отдельное поручение {created.AssignmentNumber}.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось создать отдельное поручение", ex); }
+    }
+
+    private async void RefreshCases_Click(object sender, RoutedEventArgs e) => await LoadCasesAsync();
+    private async void RefreshAssignments_Click(object sender, RoutedEventArgs e) => await LoadAssignmentsAsync();
+
+    private async void AddDeadline_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new DeadlineEntryWindow(_databasePath) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            await using var db = CreateDb();
+            await new DeadlineService(db).CreateAsync(new DeadlineCreateRequest(dialog.TitleValue, dialog.Description,
+                null, DateOnly.FromDateTime(dialog.DueDate), new DeadlineLinkInput(ClientId: dialog.ClientId)));
+            await LoadDeadlinesAsync(); await RefreshDashboardAsync();
+        }
+        catch (Exception ex) { ShowError("Не удалось создать срок", ex); }
+    }
+
+    private async void RefreshDeadlines_Click(object sender, RoutedEventArgs e) => await LoadDeadlinesAsync();
+
+    private static string LinkName(DeadlineLink? link, IReadOnlyDictionary<long, string> clients,
+        IReadOnlyDictionary<long, string> cases, IReadOnlyDictionary<long, string> assignments)
+    {
+        if (link?.ClientId is long clientId && clients.TryGetValue(clientId, out var client)) return $"Клиент: {client}";
+        if (link?.CaseId is long caseId && cases.TryGetValue(caseId, out var caseNumber)) return $"Дело: {caseNumber}";
+        if (link?.AssignmentId is long assignmentId && assignments.TryGetValue(assignmentId, out var assignmentNumber)) return $"Поручение: {assignmentNumber}";
+        return "Связь не найдена";
+    }
+
+    private static string CategoryName(string code) => code switch { "УД" => "Уголовное", "ГД" => "Гражданское", "АД" => "Административное", "ИС" => "Иное судебное", _ => code };
+    private static string ContractStatusName(string status) => status switch { "None" => "Без договора", "Planned" => "Планируется", "Signed" => "Заключен", _ => status };
+
+    private static string StatusName(string status) => status switch
+    {
+        "Pending" => "Ожидает", "InProgress" => "В работе", "Completed" => "Исполнено",
+        "Overdue" => "Просрочено", "Cancelled" => "Отменено", _ => status
+    };
+
+    private void ShowError(string title, Exception ex) => MessageBox.Show($"{title}.\n\n{ex.Message}",
+        "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Error);
+
+    private sealed record ClientRow(string FullName, string Iin, string BirthDate, string Contacts, string Address);
+    private sealed record DeadlineRow(string Title, string DueDate, string StatusText, string LinkText, string Description);
+    private sealed record CaseRow(string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, long ServicePrice);
+    private sealed record AssignmentRow(string AssignmentNumber, string ClientName, string Title, long ServicePrice, string ContractStatusText);
+}
+
+internal sealed class ClientEntryWindow : Window
+{
+    private readonly TextBox _name = new(); private readonly TextBox _iin = new();
+    private readonly TextBox _birth = new(); private readonly TextBox _address = new();
+    public string FullName => _name.Text.Trim(); public string? Iin => EmptyToNull(_iin.Text);
+    public string? BirthDate => EmptyToNull(_birth.Text); public string? Address => EmptyToNull(_address.Text);
+
+    public ClientEntryWindow()
+    {
+        Title = "Новый клиент"; Width = 460; Height = 360; ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        AddField(panel, "ФИО *", _name); AddField(panel, "ИИН", _iin); AddField(panel, "Дата рождения (ГГГГ-ММ-ДД)", _birth); AddField(panel, "Адрес", _address);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+        var save = new Button { Content = "Сохранить", Width = 100, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) => { if (FullName.Length == 0) { MessageBox.Show("Укажите ФИО клиента."); return; } DialogResult = true; };
+        var cancel = new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true };
+        buttons.Children.Add(save); buttons.Children.Add(cancel); panel.Children.Add(buttons); Content = panel;
+    }
+    private static void AddField(Panel panel, string label, TextBox box)
+    { panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 8, 0, 4), Foreground = System.Windows.Media.Brushes.DimGray }); box.Height = 30; box.Padding = new Thickness(7, 4, 7, 4); panel.Children.Add(box); }
+    private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
+
+internal sealed class DeadlineEntryWindow : Window
+{
+    private readonly string _databasePath;
+    private readonly TextBox _title = new(); private readonly TextBox _description = new(); private readonly DatePicker _date = new() { SelectedDate = DateTime.Today.AddDays(7) };
+    private readonly ComboBox _clients = new();
+    public string TitleValue => _title.Text.Trim(); public string? Description => string.IsNullOrWhiteSpace(_description.Text) ? null : _description.Text.Trim();
+    public DateTime DueDate => _date.SelectedDate ?? DateTime.Today;
+    public long ClientId => (long)(_clients.SelectedValue ?? 0L);
+
+    public DeadlineEntryWindow(string databasePath)
+    {
+        _databasePath = databasePath;
+        Title = "Новый срок"; Width = 480; Height = 390; ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        AddField(panel, "Название срока *", _title); AddField(panel, "Описание", _description);
+        panel.Children.Add(new TextBlock { Text = "Конечная дата *", Margin = new Thickness(0, 8, 0, 4) }); panel.Children.Add(_date);
+        panel.Children.Add(new TextBlock { Text = "Связанный клиент *", Margin = new Thickness(0, 8, 0, 4) }); _clients.DisplayMemberPath = "FullName"; _clients.SelectedValuePath = "ClientId"; panel.Children.Add(_clients);
+        Loaded += async (_, _) =>
+        {
+            try
+            {
+                await using var db = new PracticeDbContext(new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite($"Data Source={_databasePath};Foreign Keys=True").Options);
+                _clients.ItemsSource = await db.Clients.AsNoTracking().Where(x => !x.IsArchived).OrderBy(x => x.FullName).ToListAsync();
+                if (_clients.Items.Count > 0) _clients.SelectedIndex = 0;
+            }
+            catch (Exception ex) { MessageBox.Show($"Не удалось загрузить список клиентов.\n\n{ex.Message}"); }
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+        var save = new Button { Content = "Сохранить", Width = 100, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) => { if (TitleValue.Length == 0 || ClientId == 0) { MessageBox.Show("Укажите название и клиента."); return; } DialogResult = true; };
+        buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true }); panel.Children.Add(buttons); Content = panel;
+    }
+    private static void AddField(Panel panel, string label, TextBox box)
+    { panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 8, 0, 4) }); box.Height = 30; panel.Children.Add(box); }
+}
+
+
+internal abstract class WorkEntryWindowBase : Window
+{
+    protected readonly string DatabasePath;
+    protected readonly ComboBox Clients = new();
+    protected readonly TextBox TitleBox = new();
+    protected readonly TextBox YearBox = new() { Text = DateTime.Now.Year.ToString() };
+    protected readonly TextBox PriceBox = new() { Text = "0" };
+    protected readonly ComboBox ContractBox = new();
+    public long ClientId => (long)(Clients.SelectedValue ?? 0L);
+    public string TitleValue => TitleBox.Text.Trim();
+    public int? YearValue => int.TryParse(YearBox.Text, out var y) ? y : null;
+    public long ServicePrice => long.TryParse(PriceBox.Text, out var v) ? v : -1;
+    public string ContractStatus => (ContractBox.SelectedValue?.ToString()) ?? "None";
+
+    protected WorkEntryWindowBase(string databasePath, string title)
+    {
+        DatabasePath = databasePath; Title = title; Width = 520; Height = 500; ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        ContractBox.ItemsSource = new[] { new KeyValuePair<string,string>("None", "Без договора"), new("Planned", "Договор планируется"), new("Signed", "Договор заключен") };
+        ContractBox.DisplayMemberPath = "Value"; ContractBox.SelectedValuePath = "Key"; ContractBox.SelectedIndex = 0;
+        Loaded += async (_, _) =>
+        {
+            try
+            {
+                await using var db = new PracticeDbContext(new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite($"Data Source={DatabasePath};Foreign Keys=True").Options);
+                Clients.DisplayMemberPath = "FullName"; Clients.SelectedValuePath = "ClientId";
+                Clients.ItemsSource = await db.Clients.AsNoTracking().Where(x => !x.IsArchived).OrderBy(x => x.FullName).ToListAsync();
+                if (Clients.Items.Count > 0) Clients.SelectedIndex = 0;
+            }
+            catch (Exception ex) { MessageBox.Show($"Не удалось загрузить список клиентов: {ex.Message}"); }
+        };
+    }
+
+    protected void BuildForm(params (string Label, FrameworkElement Control)[] fields)
+    {
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        foreach (var (label, control) in fields)
+        {
+            panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 8, 0, 4), Foreground = System.Windows.Media.Brushes.DimGray });
+            control.Height = 30; if (control is TextBox tb) tb.Padding = new Thickness(7, 4, 7, 4); panel.Children.Add(control);
+        }
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+        var save = new Button { Content = "Создать", Width = 100, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) =>
+        {
+            if (ClientId <= 0) { MessageBox.Show("Сначала создайте карточку клиента."); return; }
+            if (TitleValue.Length == 0) { MessageBox.Show("Заполните наименование."); return; }
+            if (YearValue is null or < 2000 or > 2100) { MessageBox.Show("Укажите корректный год от 2000 до 2100."); return; }
+            if (ServicePrice < 0) { MessageBox.Show("Стоимость должна быть целым неотрицательным числом."); return; }
+            DialogResult = true;
+        };
+        buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true });
+        panel.Children.Add(buttons); Content = panel;
+    }
+}
+
+internal sealed class CaseEntryWindow : WorkEntryWindowBase
+{
+    private readonly ComboBox _category = new(); private readonly TextBox _court = new();
+    public string CategoryCode => _category.SelectedValue?.ToString() ?? "ГД";
+    public string? CourtName => string.IsNullOrWhiteSpace(_court.Text) ? null : _court.Text.Trim();
+    public CaseEntryWindow(string databasePath) : base(databasePath, "Новое судебное дело")
+    {
+        _category.ItemsSource = new[] { new KeyValuePair<string,string>("УД", "Уголовное дело"), new("ГД", "Гражданское дело"), new("АД", "Административное дело"), new("ИС", "Иное судебное дело") };
+        _category.DisplayMemberPath = "Value"; _category.SelectedValuePath = "Key"; _category.SelectedIndex = 1;
+        BuildForm(("Клиент *", Clients), ("Направление *", _category), ("Наименование дела *", TitleBox), ("Суд", _court), ("Год регистрации", YearBox), ("Стоимость услуг, ₸", PriceBox), ("Договор", ContractBox));
+    }
+}
+
+internal sealed class AssignmentEntryWindow : WorkEntryWindowBase
+{
+    public AssignmentEntryWindow(string databasePath) : base(databasePath, "Новое отдельное поручение")
+    {
+        BuildForm(("Клиент *", Clients), ("Содержание поручения *", TitleBox), ("Год регистрации", YearBox), ("Стоимость услуги, ₸", PriceBox), ("Договор", ContractBox));
+    }
+}

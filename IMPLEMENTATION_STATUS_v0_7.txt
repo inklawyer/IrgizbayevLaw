@@ -1,0 +1,20 @@
+IRGIZBAYEV LAW — implementation status v0.7
+
+Added DocumentStorageService:
+- Copies supported legal document formats into the application's managed local document store.
+- Stores metadata, file size, MIME type and SHA-256 checksum in Documents.
+- Creates links to a client, court case or separate assignment.
+- Registers one physical document independently in a case or assignment using the required matter-number + sequence format.
+- A single physical file can be registered in multiple matters without duplicating the stored file; each matter gets its own registration number.
+- Adds immutable version rows and separate version files.
+- Provides document and registration retrieval methods and a path-containment check before opening a stored file.
+
+Supported file extensions: PDF, DOC/DOCX, RTF, ODT, XLS/XLSX, JPG/JPEG, PNG, TIF/TIFF.
+
+Database schema already contains Documents, DocumentVersions, DocumentLinks and DocumentRegistrations. No schema change was required.
+
+Validation status:
+- SQLite schema validation is unchanged from v0.6: integrity_check=ok, foreign_key_check=0, 32 tables, 15 triggers.
+- The new C# service has not been compiled or runtime-tested because .NET SDK is unavailable in the current environment.
+- UI integration, opening files in their associated applications, and full document lifecycle tests remain outstanding.
+- This version does not implement OCR, electronic-signature verification, or Windows file dialogs.

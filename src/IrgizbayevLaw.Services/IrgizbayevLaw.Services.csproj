@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\IrgizbayevLaw.Core\IrgizbayevLaw.Core.csproj" />
+    <ProjectReference Include="..\IrgizbayevLaw.Infrastructure\IrgizbayevLaw.Infrastructure.csproj" /></ItemGroup>
+</Project>

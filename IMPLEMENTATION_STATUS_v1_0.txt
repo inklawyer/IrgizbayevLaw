@@ -1,0 +1,20 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v1.0
+Date: 2026-12-14
+
+Added in this iteration:
+- Deadline, DeadlineLink and DeadlineHistory domain entities.
+- EF Core mappings for Deadlines, DeadlineLinks and DeadlineHistory.
+- DeadlineService: create deadline, validate a single client/case/assignment link, list open deadlines, find and mark overdue deadlines, complete/cancel/in-progress status, reschedule with mandatory reason and immutable date-change history.
+- DeadlineReminderPlanner: calculates reminders based on per-deadline reminder offsets; default offsets are 7, 3, 1 and 0 days. Overdue items are included for attention.
+- SQLite validation script for deadline links and history.
+
+Checks actually performed:
+- tools/validate_schema.py: integrity_check=ok; foreign_key_violations=0; 34 tables; 21 triggers.
+- tools/validate_deadlines.py: deadline_schema_checks=ok; integrity_check=ok; foreign_key_violations=0.
+- ZIP archive integrity checked with unzip -t.
+
+Not yet completed / not verified:
+- .NET SDK is unavailable in this build environment; C# compilation and automated .NET tests were not run.
+- Deadline services are not connected to WPF screens.
+- Windows toast notifications and a Windows Task Scheduler/background helper are not implemented. The current reminder planner only calculates which reminders should be shown when the application checks them. Notifications while the application is closed require a separate Windows integration stage.
+- Automatic calculation of statutory procedural deadlines is intentionally excluded; dates are entered by the user.

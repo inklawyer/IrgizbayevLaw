@@ -1,0 +1,16 @@
+IRGIZBAYEV LAW — implementation status v0.6
+
+Added:
+- CaseService: validates category/client/title/price/contract state; allocates annual per-category case number inside a database transaction; lists client cases; voids without deleting.
+- AssignmentService: validates client/title/price/contract state; allocates annual assignment number inside a database transaction; lists client assignments; voids without deleting.
+
+Database validation executed with tools/validate_schema.py:
+- SQLite integrity_check: ok
+- Foreign-key violations: 0
+- Tables: 32
+- Triggers: 15
+
+Not yet verified:
+- C# compilation and runtime integration tests. .NET SDK is not installed in the current build environment.
+- Services are not yet wired to the WPF user interface.
+- Number allocation concurrency must be covered by integration tests on the target .NET/SQLite provider before release.

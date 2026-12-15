@@ -1,0 +1,6 @@
+<Application x:Class="IrgizbayevLaw.App.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Application.Resources>
+    <SolidColorBrush x:Key="NavyBrush" Color="#183653" />
+    <SolidColorBrush x:Key="GoldBrush" Color="#B69A62" />
+  </Application.Resources>
+</Application>

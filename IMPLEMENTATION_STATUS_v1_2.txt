@@ -1,0 +1,32 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v1.2
+Date: 2026-12-15
+
+Scope of this increment
+- Replaced the static WPF shell with functional navigation for Home, Clients and Deadlines.
+- Connected the WPF application startup to the existing local SQLite database path.
+- Added live dashboard counters for clients, court cases, open deadlines and assignments.
+- Added client registry loading, search, and client creation dialog.
+- Added duplicate-client confirmation flow that calls ClientService.CreateAsync with explicit confirmation.
+- Added open-deadline registry, client-linked deadline creation dialog and refresh action.
+- Added readable status labels and linked-client display in the deadline grid.
+- Removed StartupUri to avoid an unintended parameterless MainWindow creation; startup is controlled by App.OnStartup.
+- Added eager loading of client contacts for the client registry.
+
+Not implemented in this increment
+- Case and assignment screens remain placeholders.
+- Documents, contracts, finance, archive, reports, audit and settings remain placeholders.
+- Client edit/archive screens are not yet connected.
+- Deadline rescheduling, status changes and history view are not yet exposed in the UI.
+- No full application build or WPF runtime test was performed in this environment because the .NET SDK is unavailable.
+
+Validation performed
+- Existing SQLite schema validator: integrity_check ok; 0 foreign-key violations; 34 tables; 21 triggers.
+- Finance scenario validator: 3 scenarios passed.
+- Reversal schema validator: passed.
+- Deadline schema validator: passed.
+- Backup module validator: 8 checks passed.
+- XAML files parsed as XML (structural syntax check only).
+- ZIP archive integrity checked after packaging.
+
+Important
+These are source-code changes and structural/schema validations. This is not yet a compiled or fully operational Windows application. The next build should be run by GitHub Actions on Windows with .NET 10, followed by fixing any compiler or runtime issues reported there.

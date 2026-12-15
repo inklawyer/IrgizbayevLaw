@@ -1,0 +1,22 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v0.9
+Date: 2026-12-14
+
+Added:
+- Append-only PaymentReversals and TransferReversals records.
+- Full receipt cancellation with mandatory reason and date.
+- Full partner-transfer cancellation with mandatory reason and date.
+- Receipt cancellation is blocked until all related partner transfers have been reversed.
+- Reversed transfers no longer reduce partner balances.
+- Original receipts, distributions and transfers are not edited or deleted.
+- Correction workflow: reverse the incorrect full operation, then record a corrected operation; both entries remain in history.
+
+Validation:
+- SQLite schema integrity and foreign-key checks are run by tools/validate_schema.py.
+- Reversal constraints are additionally checked by tools/validate_reversals.py.
+- C# compilation and EF Core integration tests have NOT been run because .NET SDK is unavailable in this environment.
+- This is a service/data-layer implementation; it is not yet connected to WPF screens.
+
+Limitations:
+- Partial refunds to clients are not implemented in this increment. They require a separate refund/outflow ledger and proportional reversal of allocation/distribution amounts; they must not be represented as cancellation of the entire receipt.
+- Partial reversal of partner transfers is not supported; the current operation cancels a whole transfer. A corrected transfer can then be recorded.
+- Existing installed databases will require a versioned migration before these tables can be used. The current initializer applies the full schema for a new database; safe upgrade logic remains a separate required task.

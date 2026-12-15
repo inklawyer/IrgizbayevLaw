@@ -1,0 +1,18 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v1.1
+Date: 2026-12-14
+
+Added local backup and restore service:
+- creates one ZIP archive containing a consistent SQLite snapshot and the managed documents directory;
+- stores a JSON manifest with format version, timestamp, SHA-256 database hash, document file count and total bytes;
+- validates SQLite integrity and foreign keys before backup completion and before restore;
+- validates archive paths against traversal, checks the database hash and document file count/size;
+- restores database and managed documents together, keeping temporary copies of the previous data for rollback if replacement fails;
+- exposes archive inspection separately from restore, so the application can show backup details before the user confirms.
+
+Important operational conditions:
+- restore must be performed while the application is closed and no other process is using the database or document store;
+- the backup archive should be stored on a separate drive or external medium, not only beside the computer's working data;
+- this service does not yet have a connected WPF screen, scheduled automatic backup, retention policy, or end-user recovery wizard;
+- C# compilation and .NET tests have not been executed in this environment because the .NET SDK is unavailable.
+
+This is a source-code implementation increment, not a ready-to-install application.

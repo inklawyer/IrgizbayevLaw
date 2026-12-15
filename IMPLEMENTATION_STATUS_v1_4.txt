@@ -1,0 +1,28 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v1.4
+Date: 2026-12-15
+
+Scope of this increment
+- Hardened the Windows GitHub Actions pipeline.
+- Added pull-request validation in addition to push and manual execution.
+- Separated schema/source preflight, NuGet restore, full solution build, automated tests, publish and installer creation.
+- Added TRX test-result artifact and a separate Windows x64 application/installer artifact.
+- Added a static project-structure validator for XAML parsing, WPF event handlers, project references and installer/workflow path agreement.
+- Updated installer product version to 1.4.0.
+
+Checks executed in the current development environment
+- validate_schema.py: passed; 34 tables, 21 triggers, integrity_check=ok, foreign_key_violations=0.
+- validate_finance.py: passed; 3 finance scenarios.
+- validate_reversals.py: passed.
+- validate_deadlines.py: passed.
+- validate_backup_module.py: passed; 8 structural checks.
+- validate_work_registers.py: passed.
+- validate_project_structure.py: passed.
+- XAML files parsed as XML.
+- ZIP archive integrity checked after packaging.
+
+Not executed here
+- dotnet restore/build/test/publish: .NET SDK is not installed in this environment.
+- Inno Setup compilation and Windows installer execution.
+- Runtime UI checks on Windows.
+
+The first actual Windows build is therefore still pending execution by GitHub Actions after the source is pushed to the repository. This increment prepares the pipeline; it does not claim that the application has compiled successfully.
