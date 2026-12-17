@@ -195,6 +195,16 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+                <Grid x:Name="AuditPage" Visibility="Collapsed">
+                    <DataGrid x:Name="AuditGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Дата и время" Binding="{Binding EventDate}" Width="2*"/>
+                            <DataGridTextColumn Header="Действие" Binding="{Binding ActionType}" Width="*"/>
+                            <DataGridTextColumn Header="Раздел" Binding="{Binding ObjectType}" Width="*"/>
+                            <DataGridTextColumn Header="Описание" Binding="{Binding Description}" Width="4*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
                 <Border x:Name="ComingSoonPage" Visibility="Collapsed" Background="White" CornerRadius="8" Padding="24">
                     <StackPanel><TextBlock x:Name="ComingSoonTitle" Text="Раздел" FontSize="19" FontWeight="SemiBold"/><TextBlock Text="Раздел предусмотрен архитектурой. Подключение выполняется поэтапно после проверки текущих модулей." Foreground="#687784" TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel>
                 </Border>
