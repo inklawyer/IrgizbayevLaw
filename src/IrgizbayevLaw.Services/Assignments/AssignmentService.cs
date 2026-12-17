@@ -68,6 +68,21 @@ public sealed class AssignmentService(PracticeDbContext db)
             .ToList();
     }
 
+    public async Task UpdateDetailsAsync(long assignmentId, string title, string contractStatus, long servicePrice, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Укажите содержание поручения.");
+        if (servicePrice < 0) throw new ArgumentOutOfRangeException(nameof(servicePrice));
+        if (!new[] { "None", "Planned", "Signed" }.Contains(contractStatus))
+            throw new ArgumentException("Недопустимый статус договора.");
+        var item = await db.Assignments.SingleOrDefaultAsync(x => x.AssignmentId == assignmentId && !x.IsVoided, cancellationToken)
+            ?? throw new KeyNotFoundException("Поручение не найдено или аннулировано.");
+        item.Title = title.Trim();
+        item.ContractStatus = contractStatus;
+        item.ServicePrice = servicePrice;
+        item.UpdatedAt = DateTimeOffset.UtcNow.ToString("O");
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     public Task<List<Assignment>> GetByClientAsync(long clientId, CancellationToken cancellationToken = default) =>
         db.Assignments.AsNoTracking().Where(x => x.ClientId == clientId && !x.IsVoided)
             .OrderByDescending(x => x.Year).ThenBy(x => x.AssignmentNumber).ToListAsync(cancellationToken);
