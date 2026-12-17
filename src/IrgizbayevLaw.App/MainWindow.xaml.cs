@@ -144,13 +144,7 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var q = db.Cases.AsNoTracking().Where(x => !x.IsVoided).Include(x => x.Client).AsQueryable();
-            if (!string.IsNullOrWhiteSpace(query))
-            {
-                var term = query.Trim();
-                q = q.Where(x => x.CaseNumber.Contains(term) || x.Title.Contains(term) || x.Client!.FullName.Contains(term));
-            }
-            var items = await q.OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Take(1000).ToListAsync();
+            var items = await new CaseService(db).SearchAsync(query);
             CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.ServicePrice)).ToList();
             CaseResultText.Text = $"Найдено: {items.Count}";
         }
@@ -162,13 +156,7 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var q = db.Assignments.AsNoTracking().Where(x => !x.IsVoided).Include(x => x.Client).AsQueryable();
-            if (!string.IsNullOrWhiteSpace(query))
-            {
-                var term = query.Trim();
-                q = q.Where(x => x.AssignmentNumber.Contains(term) || x.Title.Contains(term) || x.Client!.FullName.Contains(term));
-            }
-            var items = await q.OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Take(1000).ToListAsync();
+            var items = await new AssignmentService(db).SearchAsync(query);
             AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
             AssignmentResultText.Text = $"Найдено: {items.Count}";
         }
