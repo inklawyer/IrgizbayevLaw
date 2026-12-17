@@ -55,11 +55,19 @@ public partial class MainWindow : Window
                 clients = await db.Clients.AsNoTracking().Include(x => x.Contacts).Where(x => !x.IsArchived).OrderBy(x => x.FullName).Take(500).ToListAsync();
             else
                 clients = (await service.SearchAsync(query)).Where(x => !x.IsArchived).ToList();
-            ClientsGrid.ItemsSource = clients.Select(x => new ClientRow(x.FullName, x.Iin ?? "", x.BirthDate ?? "",
+            ClientsGrid.ItemsSource = clients.Select(x => new ClientRow(x.ClientId, x.FullName, x.Iin ?? "", x.BirthDate ?? "",
                 string.Join("; ", x.Contacts.Select(c => c.ContactValue)), x.Address ?? "")).ToList();
             ClientResultText.Text = $"Найдено: {clients.Count}";
         }
         catch (Exception ex) { ShowError("Не удалось загрузить клиентов", ex); }
+    }
+
+    private void ClientsGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (ClientsGrid.SelectedItem is not ClientRow item) return;
+        MessageBox.Show(
+            $"ФИО: {item.FullName}\nИИН: {(string.IsNullOrWhiteSpace(item.Iin) ? "не указан" : item.Iin)}\nДата рождения: {(string.IsNullOrWhiteSpace(item.BirthDate) ? "не указана" : item.BirthDate)}\nТелефон / контакт: {(string.IsNullOrWhiteSpace(item.Contacts) ? "не указан" : item.Contacts)}\nАдрес: {(string.IsNullOrWhiteSpace(item.Address) ? "не указан" : item.Address)}",
+            "Карточка клиента", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private async Task LoadDeadlinesAsync()
@@ -249,7 +257,7 @@ public partial class MainWindow : Window
     private void ShowError(string title, Exception ex) => MessageBox.Show($"{title}.\n\n{ex.Message}",
         "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Error);
 
-    private sealed record ClientRow(string FullName, string Iin, string BirthDate, string Contacts, string Address);
+    private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
     private sealed record DeadlineRow(string Title, string DueDate, string StatusText, string LinkText, string Description);
     private sealed record CaseRow(string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, long ServicePrice, string ContractStatusText);
     private sealed record AssignmentRow(string AssignmentNumber, string ClientName, string Title, int Year, long ServicePrice, string ContractStatusText);
