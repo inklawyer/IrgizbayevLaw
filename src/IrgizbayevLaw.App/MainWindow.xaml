@@ -94,7 +94,7 @@
                         <Button Content="Обновить" Width="100" Height="34" Margin="8,0,0,0" Click="RefreshCases_Click"/>
                         <TextBlock x:Name="CaseResultText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
                     </DockPanel>
-                    <DataGrid x:Name="CasesGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                    <DataGrid x:Name="CasesGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" MouseDoubleClick="CasesGrid_MouseDoubleClick" ToolTip="Дважды щёлкните по делу, чтобы открыть карточку">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Номер дела" Binding="{Binding CaseNumber}" Width="*"/>
                             <DataGridTextColumn Header="Клиент" Binding="{Binding ClientName}" Width="2*"/>
@@ -112,7 +112,7 @@
                         <Button Content="Обновить" Width="100" Height="34" Margin="8,0,0,0" Click="RefreshAssignments_Click"/>
                         <TextBlock x:Name="AssignmentResultText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
                     </DockPanel>
-                    <DataGrid x:Name="AssignmentsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                    <DataGrid x:Name="AssignmentsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" MouseDoubleClick="AssignmentsGrid_MouseDoubleClick" ToolTip="Дважды щёлкните по поручению, чтобы открыть карточку">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Номер поручения" Binding="{Binding AssignmentNumber}" Width="*"/>
                             <DataGridTextColumn Header="Клиент" Binding="{Binding ClientName}" Width="2*"/>
