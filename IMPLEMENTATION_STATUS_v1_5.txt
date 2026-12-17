@@ -1,0 +1,37 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v1.5
+Date: 2026-12-17
+
+Scope of this increment
+- Fixed WPF navigation resource lookup by moving Window.Resources before the controls that use StaticResource NavButton.
+- Separated database initialization errors from window creation/show errors.
+- Error dialogs now include Exception.ToString() output for full stack trace and inner exception details.
+
+Repository baseline
+- Default branch: main
+- Baseline commit: d07b26b38400d9145e6f3396ae4d1fd55fbf0330
+- Working branch: fix/startup-staticresource-diagnostics
+- Pull request: https://github.com/inklawyer/IrgizbayevLaw/pull/1
+- Final source revision for this status: pending the documentation commit and resulting workflow.
+
+Validation
+- GitHub Actions Windows workflow passed:
+  - SQLite schema and source structure checks.
+  - NuGet restore.
+  - Full Release solution build.
+  - Automated tests.
+  - Self-contained win-x64 publish.
+  - Inno Setup installer build.
+  - Artifact upload (IrgizbayevLaw-Windows-x64).
+- Workflow run: https://github.com/inklawyer/IrgizbayevLaw/actions/runs/49981899008
+
+Not yet verified
+- Manual installation of this artifact on the user's Windows computer.
+- Actual first launch and repeat launch of the installed application.
+- Whether the original StaticResourceExtension error is resolved at runtime. The source fix addresses the confirmed resource ordering issue, and the improved dialog will expose full details if any startup error remains.
+
+Acceptance status
+- Source changes: completed on the working branch.
+- Windows CI build and automated tests: passed.
+- Installer artifact: created by CI.
+- Installed application runtime checks: pending.
+- Pull request remains a draft until runtime acceptance is complete.
