@@ -552,13 +552,12 @@ public partial class MainWindow : Window
     private async void AddPayment_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new PaymentEntryWindow(_databasePath) { Owner = this };
-        if (dialog.ShowDialog() != true || dialog.SelectedMatter is null) return;
+        if (dialog.ShowDialog() != true) return;
         try
         {
             await using var db = CreateDb();
             var created = await new FinanceService(db).RecordPaymentAsync(new PaymentDraft(dialog.ClientId, dialog.PaymentDate,
-                dialog.AmountTiyn, dialog.ReceivedBy, null, dialog.ReferenceNumber, dialog.Notes,
-                [new PaymentAllocationDraft(dialog.SelectedMatter.CaseId, dialog.SelectedMatter.AssignmentId, dialog.AmountTiyn)]));
+                dialog.AmountTiyn, dialog.ReceivedBy, null, dialog.ReferenceNumber, dialog.Notes, dialog.Allocations));
             await LogActionAsync("Зарегистрировано", "Поступление", created.PaymentId, (created.Amount / 100m).ToString("N2", CultureInfo.CurrentCulture) + " ₸");
             await LoadFinanceAsync(); await RefreshDashboardAsync();
             MessageBox.Show("Поступление сохранено. Расчет долей зафиксирован на дату поступления.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1218,33 +1217,88 @@ internal sealed class FinancialTermsEntryWindow : Window
     }
 }
 
+internal sealed internal sealed class PaymentAllocationInput(FinanceMatterOption matter)
+{
+    public long? CaseId { get; } = matter.CaseId;
+    public long? AssignmentId { get; } = matter.AssignmentId;
+    public string Label { get; } = matter.Label;
+    public string AmountText { get; set; } = "";
+}
+
 internal sealed class PaymentEntryWindow : Window
 {
     private readonly string _databasePath;
-    private readonly ComboBox _client = new(), _matter = new(), _receiver = new();
+    private readonly ComboBox _client = new(), _receiver = new();
     private readonly DatePicker _date = new() { SelectedDate = DateTime.Today };
-    private readonly TextBox _amount = new(), _reference = new(), _notes = new();
+    private readonly TextBox _reference = new(), _notes = new();
+    private readonly DataGrid _allocationGrid = new()
+    {
+        Height = 210,
+        AutoGenerateColumns = false,
+        CanUserAddRows = false,
+        IsReadOnly = false,
+        HeadersVisibility = DataGridHeadersVisibility.Column,
+        SelectionUnit = DataGridSelectionUnit.CellOrRowHeader,
+        Margin = new Thickness(0, 2, 0, 2)
+    };
+    private readonly TextBlock _totalText = new()
+    {
+        Text = "0,00 ₸",
+        FontWeight = FontWeights.SemiBold,
+        Margin = new Thickness(0, 4, 0, 0)
+    };
+
     public long ClientId => (long)(_client.SelectedValue ?? 0L);
-    public FinanceMatterOption? SelectedMatter => _matter.SelectedItem as FinanceMatterOption;
     public DateOnly PaymentDate => DateOnly.FromDateTime(_date.SelectedDate ?? DateTime.Today);
-    public long AmountTiyn => FinanceInput.TryTenge(_amount.Text, out var v) ? v : 0;
     public string ReceivedBy => _receiver.SelectedValue?.ToString() ?? "User";
     public string? ReferenceNumber => string.IsNullOrWhiteSpace(_reference.Text) ? null : _reference.Text.Trim();
     public string? Notes => string.IsNullOrWhiteSpace(_notes.Text) ? null : _notes.Text.Trim();
+    private List<PaymentAllocationInput> AllocationRows =>
+        (_allocationGrid.ItemsSource as IEnumerable<PaymentAllocationInput>)?.ToList() ?? [];
+    public bool HasInvalidAllocationAmounts => AllocationRows.Any(x =>
+        !string.IsNullOrWhiteSpace(x.AmountText) && !FinanceInput.TryTenge(x.AmountText, out _));
+    public IReadOnlyList<PaymentAllocationDraft> Allocations => ReadAllocations();
+    public long AmountTiyn => Allocations.Sum(x => x.Amount);
 
     public PaymentEntryWindow(string databasePath)
     {
-        _databasePath = databasePath; Title = "Новое поступление"; Width = 520; Height = 470;
+        _databasePath = databasePath; Title = "Новое поступление"; Width = 760; Height = 650;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
         var panel = new StackPanel { Margin = new Thickness(22) };
         Add(panel, "Клиент *", _client); _client.DisplayMemberPath = "FullName"; _client.SelectedValuePath = "ClientId";
-        Add(panel, "Дело или поручение *", _matter); _matter.DisplayMemberPath = "Label";
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Укажите сумму, относящуюся к каждому делу или поручению. Итог поступления будет рассчитан по строкам.",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 10, 0, 5),
+            Foreground = System.Windows.Media.Brushes.DimGray
+        });
+        _allocationGrid.Columns.Add(new DataGridTextColumn
+        {
+            Header = "Дело или поручение",
+            Binding = new System.Windows.Data.Binding(nameof(PaymentAllocationInput.Label)),
+            IsReadOnly = true,
+            Width = new DataGridLength(2, DataGridLengthUnitType.Star)
+        });
+        _allocationGrid.Columns.Add(new DataGridTextColumn
+        {
+            Header = "Сумма, ₸",
+            Binding = new System.Windows.Data.Binding(nameof(PaymentAllocationInput.AmountText))
+            {
+                Mode = System.Windows.Data.BindingMode.TwoWay,
+                UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged
+            },
+            Width = new DataGridLength(1, DataGridLengthUnitType.Star)
+        });
+        Add(panel, "Распределение поступления *", _allocationGrid);
+        panel.Children.Add(new TextBlock { Text = "Итого поступление:", Margin = new Thickness(0, 3, 0, 0) });
+        panel.Children.Add(_totalText);
         Add(panel, "Дата поступления *", _date);
-        Add(panel, "Сумма в тенге * (можно указать тиыны, например 1250,50)", _amount);
         Add(panel, "Кому поступили деньги *", _receiver);
         _receiver.ItemsSource = new[] { new KeyValuePair<string,string>("User","Пользователю"), new("Partner","Партнеру") };
         _receiver.DisplayMemberPath = "Value"; _receiver.SelectedValuePath = "Key"; _receiver.SelectedIndex = 0;
         Add(panel, "Номер чека / ссылки на платеж", _reference); Add(panel, "Примечание", _notes);
+        _allocationGrid.CellEditEnding += (_, _) => Dispatcher.BeginInvoke(new Action(UpdateTotal));
         _client.SelectionChanged += async (_, _) => await LoadMattersAsync();
         Loaded += async (_, _) =>
         {
@@ -1258,8 +1312,35 @@ internal sealed class PaymentEntryWindow : Window
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         var save = new Button { Content = "Сохранить поступление", Width = 170, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-        save.Click += (_, _) => { if (ClientId <= 0 || SelectedMatter is null || AmountTiyn <= 0) { MessageBox.Show("Выберите клиента, связанное дело или поручение и укажите положительную сумму."); return; } DialogResult = true; };
+        save.Click += (_, _) =>
+        {
+            _allocationGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+            _allocationGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            UpdateTotal();
+            var allocations = ReadAllocations();
+            if (ClientId <= 0 || HasInvalidAllocationAmounts || allocations.Count == 0)
+            {
+                MessageBox.Show("Выберите клиента и укажите положительные суммы по одному или нескольким делам/поручениям. Проверьте формат сумм.");
+                return;
+            }
+            DialogResult = true;
+        };
         buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true }); panel.Children.Add(buttons); Content = panel;
+    }
+
+    private List<PaymentAllocationDraft> ReadAllocations()
+    {
+        var result = new List<PaymentAllocationDraft>();
+        foreach (var row in AllocationRows)
+            if (FinanceInput.TryTenge(row.AmountText, out var amount))
+                result.Add(new PaymentAllocationDraft(row.CaseId, row.AssignmentId, amount));
+        return result;
+    }
+
+    private void UpdateTotal()
+    {
+        var total = AllocationRows.Sum(x => FinanceInput.TryTenge(x.AmountText, out var amount) ? amount / 100m : 0m);
+        _totalText.Text = total.ToString("N2", CultureInfo.CurrentCulture) + " ₸";
     }
 
     private async Task LoadMattersAsync()
@@ -1271,7 +1352,8 @@ internal sealed class PaymentEntryWindow : Window
             var matters = new List<FinanceMatterOption>();
             matters.AddRange(await db.Cases.AsNoTracking().Where(x => !x.IsVoided && x.ClientId == ClientId).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new FinanceMatterOption(x.CaseId, null, "Дело: " + x.CaseNumber + " — " + x.Title)).ToListAsync());
             matters.AddRange(await db.Assignments.AsNoTracking().Where(x => !x.IsVoided && x.ClientId == ClientId).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new FinanceMatterOption(null, x.AssignmentId, "Поручение: " + x.AssignmentNumber + " — " + x.Title)).ToListAsync());
-            _matter.ItemsSource = matters; if (matters.Count > 0) _matter.SelectedIndex = 0;
+            _allocationGrid.ItemsSource = matters.Select(x => new PaymentAllocationInput(x)).ToList();
+            UpdateTotal();
         }
         catch (Exception ex) { MessageBox.Show($"Не удалось загрузить дела клиента.\n\n{ex.Message}"); }
     }
@@ -1283,7 +1365,6 @@ internal sealed class PaymentEntryWindow : Window
         panel.Children.Add(control);
     }
 }
-
 
 internal sealed class ContractEntryWindow : Window
 {
