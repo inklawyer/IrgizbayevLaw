@@ -96,6 +96,7 @@ public partial class MainWindow : Window
             if (dialog.ShowDialog() != true) return;
             var contacts = client.Contacts.Select(c => new ClientContactDraft(c.ContactType, c.ContactValue, c.IsPrimary)).ToArray();
             await service.UpdateAsync(client.ClientId, new ClientDraft(dialog.FullName, dialog.Iin, dialog.BirthDate, dialog.Address, client.Notes, contacts));
+            await LogActionAsync("Изменен", "Клиент", client.ClientId, dialog.FullName);
             await LoadClientsAsync(); await RefreshDashboardAsync();
             MessageBox.Show("Изменения сохранены.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -310,6 +311,7 @@ public partial class MainWindow : Window
         {
             var service = new BackupService(_databasePath, Path.Combine(Path.GetDirectoryName(_databasePath)!, "Documents"));
             var result = await service.CreateAsync(picker.FileName);
+            await LogActionAsync("Создана резервная копия", "Резервная копия", null, result.ArchivePath);
             MessageBox.Show($"Резервная копия создана.\n\nФайл: {result.ArchivePath}\nДокументов: {result.DocumentFileCount}\nОбщий размер файлов: {result.DocumentBytes:N0} байт",
                 "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -402,9 +404,10 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var term = await new FinanceService(db).AddTermsAsync(new FinancialTermsDraft(
+            var term = var term = await new FinanceService(db).AddTermsAsync(new FinancialTermsDraft(
                 dialog.SelectedMatter.CaseId, dialog.SelectedMatter.AssignmentId, dialog.ValidFrom,
                 dialog.ContractParty, dialog.TaxRateBps, dialog.UserShareBps));
+            await LogActionAsync("Изменены условия", "Финансы", term.FinancialTermsId, term.ValidFrom);
             await LoadFinanceAsync();
             MessageBox.Show($"Финансовые условия сохранены с {term.ValidFrom}.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -511,6 +514,7 @@ public partial class MainWindow : Window
         try
         {
             var version = await CreateDocumentService().AddVersionAsync(row.DocumentId, picker.FileName);
+            await LogActionAsync("Добавлена версия", "Документ", row.DocumentId, version.OriginalFileName);
             await LoadDocumentsAsync();
             MessageBox.Show($"Новая версия сохранена: {version.OriginalFileName}", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -596,6 +600,7 @@ public partial class MainWindow : Window
             var dialog = new CaseEntryWindow(_databasePath, item) { Owner = this };
             if (dialog.ShowDialog() != true) return;
             await new CaseService(db).UpdateDetailsAsync(item.CaseId, dialog.TitleValue, dialog.CourtName, dialog.ContractStatus, dialog.ServicePrice);
+            await LogActionAsync("Изменено", "Судебное дело", item.CaseId, item.CaseNumber + " " + dialog.TitleValue);
             await LoadCasesAsync();
             MessageBox.Show("Изменения сохранены.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -644,6 +649,7 @@ public partial class MainWindow : Window
             var dialog = new AssignmentEntryWindow(_databasePath, item) { Owner = this };
             if (dialog.ShowDialog() != true) return;
             await new AssignmentService(db).UpdateDetailsAsync(item.AssignmentId, dialog.TitleValue, dialog.ContractStatus, dialog.ServicePrice);
+            await LogActionAsync("Изменено", "Отдельное поручение", item.AssignmentId, item.AssignmentNumber + " " + dialog.TitleValue);
             await LoadAssignmentsAsync();
             MessageBox.Show("Изменения сохранены.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -681,6 +687,7 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             await new DeadlineService(db).SetStatusAsync(item.DeadlineId, "Completed");
+            await LogActionAsync("Исполнен", "Срок", item.DeadlineId, item.Title);
             await LoadDeadlinesAsync(); await RefreshDashboardAsync();
         }
         catch (Exception ex) { ShowError("Не удалось изменить статус срока", ex); }
@@ -700,6 +707,7 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             await new DeadlineService(db).RescheduleAsync(item.DeadlineId, dialog.NewDate, dialog.Reason);
+            await LogActionAsync("Перенесен", "Срок", item.DeadlineId, $"{item.Title}: {dialog.NewDate:yyyy-MM-dd}. Причина: {dialog.Reason}");
             await LoadDeadlinesAsync();
         }
         catch (Exception ex) { ShowError("Не удалось перенести срок", ex); }
