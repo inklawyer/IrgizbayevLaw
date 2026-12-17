@@ -6,11 +6,12 @@ Scope of this increment
 - Added case-insensitive search for standalone assignments by assignment number, title and client name.
 - Updated WPF registries to use the corresponding service search methods.
 - Added SQLite-backed xUnit coverage for lowercase Cyrillic text in case and assignment searches.
+- Increased work-entry dialog height and added vertical scrolling so Create and Cancel remain reachable.
 
 Repository and review
 - Baseline commit: 126b090634190e918c2d6b611f7fbda1604f6680
-- Working branch: feature/case-assignment-workflows
 - Pull request: https://github.com/inklawyer/IrgizbayevLaw/pull/2
+- Merged to main: 09f442511b1b48b0f1351df8f6804a87f9ee3c10
 
 Automated Windows validation
 - Schema and source-structure checks: passed.
@@ -18,12 +19,14 @@ Automated Windows validation
 - Automated tests, including case and assignment search tests: passed.
 - Self-contained win-x64 publish: passed.
 - Inno Setup installer build and artifact upload: passed.
-- Workflow: https://github.com/inklawyer/IrgizbayevLaw/actions/runs/49989088396
+- Workflow for dialog fix: https://github.com/inklawyer/IrgizbayevLaw/actions/runs/49990733510
 
-Not yet verified
-- Manual lowercase/mixed-case search in the updated installed application on the user's Windows computer.
-- Case and assignment creation, numbering, links, statuses and editing in the full user workflow.
+Manual verification on user's Windows computer
+- Updated installer applied and test client remained available.
+- Case creation dialog displayed its Create action; test case was created and found using lowercase Cyrillic search.
+- Standalone assignment was created and found using lowercase Cyrillic search.
 
 Acceptance status
+- Case and assignment creation dialogs, creation and case-insensitive title search: passed manually.
+- Broader workflow coverage (numbering, links, status changes, editing, other modules): remains to be checked.
 - Source code and automated checks: passed in CI.
-- Manual verification of this increment: pending.
