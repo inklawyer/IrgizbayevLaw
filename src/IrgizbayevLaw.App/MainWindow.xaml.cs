@@ -48,6 +48,12 @@ public partial class MainWindow : Window
             CaseCountText.Text = cases.ToString();
             DeadlineCountText.Text = deadlines.ToString();
             AssignmentCountText.Text = assignments.ToString();
+            var today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd");
+            var soon = DateOnly.FromDateTime(DateTime.Today.AddDays(7)).ToString("yyyy-MM-dd");
+            var urgent = await db.Deadlines.AsNoTracking().Where(x => (x.Status == "Pending" || x.Status == "InProgress" || x.Status == "Overdue") && string.Compare(x.DueDate, soon) <= 0).OrderBy(x => x.DueDate).Take(8).ToListAsync();
+            var overdueCount = urgent.Count(x => string.Compare(x.DueDate, today) < 0);
+            HomeDeadlinesText.Text = urgent.Count == 0 ? "Ближайших открытых сроков нет." :
+                (overdueCount > 0 ? $"Просрочено: {overdueCount}. " : "") + "Ближайшие сроки: " + string.Join("; ", urgent.Select(x => $"{x.DueDate} — {x.Title}"));
         }
         catch (Exception ex) { ShowError("Не удалось загрузить показатели", ex); }
     }
@@ -240,6 +246,55 @@ public partial class MainWindow : Window
             MessageBox.Show($"Отчет сохранен: {picker.FileName}", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError("Не удалось сохранить отчет", ex); }
+    }
+
+    private async Task<int[]> GetReminderDaysAsync()
+    {
+        try
+        {
+            await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_databasePath};Foreign Keys=True");
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT SettingValue FROM Settings WHERE SettingKey='DeadlineReminderDays';";
+            var value = (string?)await command.ExecuteScalarAsync();
+            var parsed = (value ?? "7,3,1,0").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => int.TryParse(x, out var day) ? day : -1).Where(x => x is >= 0 and <= 365).Distinct().OrderDescending().ToArray();
+            return parsed.Length == 0 ? [7, 3, 1, 0] : parsed;
+        }
+        catch { return [7, 3, 1, 0]; }
+    }
+
+    private async void LoadSettings_Click(object sender, RoutedEventArgs e) => await LoadSettingsAsync();
+
+    private async Task LoadSettingsAsync()
+    {
+        var days = await GetReminderDaysAsync();
+        ReminderDaysBox.Text = string.Join(", ", days);
+    }
+
+    private async void SaveReminderSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var parsed = ReminderDaysBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(x => int.TryParse(x, out var day) ? day : -1).ToArray();
+        if (parsed.Length == 0 || parsed.Any(x => x is < 0 or > 365))
+        {
+            MessageBox.Show("Введите одно или несколько целых чисел от 0 до 365 через запятую. 0 означает напоминание в день срока.");
+            return;
+        }
+        var value = string.Join(",", parsed.Distinct().OrderDescending());
+        try
+        {
+            await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_databasePath};Foreign Keys=True");
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO Settings(SettingKey,SettingValue,UpdatedAt) VALUES('DeadlineReminderDays',$value,$date) ON CONFLICT(SettingKey) DO UPDATE SET SettingValue=excluded.SettingValue,UpdatedAt=excluded.UpdatedAt;";
+            command.Parameters.AddWithValue("$value", value);
+            command.Parameters.AddWithValue("$date", DateTimeOffset.UtcNow.ToString("O"));
+            await command.ExecuteNonQueryAsync();
+            ReminderDaysBox.Text = string.Join(", ", parsed.Distinct().OrderDescending());
+            MessageBox.Show("Настройки напоминаний сохранены.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось сохранить настройки", ex); }
     }
 
     private async void CreateBackup_Click(object sender, RoutedEventArgs e)
@@ -565,13 +620,14 @@ public partial class MainWindow : Window
 
     private async void AddDeadline_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new DeadlineEntryWindow(_databasePath) { Owner = this };
+        var reminderDays = await GetReminderDaysAsync();
+        var dialog = new DeadlineEntryWindow(_databasePath, reminderDays) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         try
         {
             await using var db = CreateDb();
             var createdId = await new DeadlineService(db).CreateAsync(new DeadlineCreateRequest(dialog.TitleValue, dialog.Description,
-                null, DateOnly.FromDateTime(dialog.DueDate), new DeadlineLinkInput(ClientId: dialog.ClientId)));
+                null, DateOnly.FromDateTime(dialog.DueDate), new DeadlineLinkInput(ClientId: dialog.ClientId), ReminderDaysBefore: reminderDays));
             await LogActionAsync("Создан", "Срок", createdId, dialog.TitleValue);
             await LoadDeadlinesAsync(); await RefreshDashboardAsync();
         }
@@ -696,18 +752,20 @@ internal sealed class DeadlineEntryWindow : Window
     private readonly string _databasePath;
     private readonly TextBox _title = new(); private readonly TextBox _description = new(); private readonly DatePicker _date = new() { SelectedDate = DateTime.Today.AddDays(7) };
     private readonly ComboBox _clients = new();
+    private readonly int[] _reminderDays;
     public string TitleValue => _title.Text.Trim(); public string? Description => string.IsNullOrWhiteSpace(_description.Text) ? null : _description.Text.Trim();
     public DateTime DueDate => _date.SelectedDate ?? DateTime.Today;
     public long ClientId => (long)(_clients.SelectedValue ?? 0L);
 
-    public DeadlineEntryWindow(string databasePath)
+    public DeadlineEntryWindow(string databasePath, int[] reminderDays)
     {
-        _databasePath = databasePath;
+        _databasePath = databasePath; _reminderDays = reminderDays;
         Title = "Новый срок"; Width = 480; Height = 390; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
         var panel = new StackPanel { Margin = new Thickness(22) };
         AddField(panel, "Название срока *", _title); AddField(panel, "Описание", _description);
         panel.Children.Add(new TextBlock { Text = "Конечная дата *", Margin = new Thickness(0, 8, 0, 4) }); panel.Children.Add(_date);
+        panel.Children.Add(new TextBlock { Text = "Напоминания за: " + string.Join(", ", _reminderDays) + " дн. до срока (0 — в день срока)", Margin = new Thickness(0, 8, 0, 4), Foreground = System.Windows.Media.Brushes.DimGray });
         panel.Children.Add(new TextBlock { Text = "Связанный клиент *", Margin = new Thickness(0, 8, 0, 4) }); _clients.DisplayMemberPath = "FullName"; _clients.SelectedValuePath = "ClientId"; panel.Children.Add(_clients);
         Loaded += async (_, _) =>
         {
