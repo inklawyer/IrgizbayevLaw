@@ -22,6 +22,8 @@ public partial class MainWindow : Window
 {
     private readonly string _databasePath;
     private readonly DbContextOptions<PracticeDbContext> _dbOptions;
+    private readonly HashSet<string> _shownReminderKeys = new(StringComparer.Ordinal);
+    private readonly System.Windows.Threading.DispatcherTimer _reminderTimer = new() { Interval = TimeSpan.FromMinutes(15) };
     private bool _isLoadingYearOptions;
     private int? SelectedYear => YearFilterBox.SelectedItem is string value && int.TryParse(value, out var year) ? year : null;
 
@@ -29,6 +31,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _databasePath = databasePath;
+        _reminderTimer.Tick += async (_, _) => await CheckDeadlineRemindersAsync();
+        Closed += (_, _) => _reminderTimer.Stop();
         _dbOptions = new DbContextOptionsBuilder<PracticeDbContext>()
             .UseSqlite($"Data Source={_databasePath};Foreign Keys=True;Pooling=True")
             .Options;
@@ -36,6 +40,8 @@ public partial class MainWindow : Window
         {
             await InitializeYearFilterAsync();
             await RefreshDashboardAsync();
+            await CheckDeadlineRemindersAsync();
+            _reminderTimer.Start();
         };
     }
 
@@ -105,6 +111,37 @@ public partial class MainWindow : Window
                 (overdueCount > 0 ? $"Просрочено: {overdueCount}. " : "") + "Ближайшие сроки: " + string.Join("; ", urgent.Select(x => $"{x.DueDate} — {x.Title}"));
         }
         catch (Exception ex) { ShowError("Не удалось загрузить показатели", ex); }
+    }
+
+    private async Task CheckDeadlineRemindersAsync()
+    {
+        try
+        {
+            await using var db = CreateDb();
+            var service = new DeadlineService(db);
+            await service.GetOverdueAsync();
+            var deadlines = await service.GetOpenAsync();
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var reminders = DeadlineReminderPlanner.GetDueReminders(deadlines, today)
+                .Where(x => !_shownReminderKeys.Contains($"{x.DeadlineId}:{x.DueDate:yyyy-MM-dd}"))
+                .ToList();
+            if (reminders.Count == 0) return;
+
+            foreach (var reminder in reminders)
+                _shownReminderKeys.Add($"{reminder.DeadlineId}:{reminder.DueDate:yyyy-MM-dd}");
+
+            var lines = reminders.Take(12).Select(x =>
+            {
+                var timing = x.DaysRemaining < 0
+                    ? $"просрочен на {-x.DaysRemaining} дн."
+                    : x.DaysRemaining == 0 ? "срок сегодня" : $"осталось {x.DaysRemaining} дн.";
+                return $"• {x.Title} — {timing} ({x.DueDate:dd.MM.yyyy})";
+            }).ToList();
+            if (reminders.Count > 12) lines.Add($"И еще сроков: {reminders.Count - 12}.");
+            MessageBox.Show(this, "Напоминания по срокам:\n\n" + string.Join("\n", lines),
+                "IRGIZBAYEV LAW — сроки", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось проверить напоминания по срокам", ex); }
     }
 
     private async Task LoadClientsAsync(string query = "")
