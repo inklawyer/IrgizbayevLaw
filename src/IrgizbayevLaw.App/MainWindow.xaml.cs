@@ -390,7 +390,7 @@ public partial class MainWindow : Window
             startInfo.ArgumentList.Add("--restore-after-exit");
             startInfo.ArgumentList.Add(picker.FileName);
             startInfo.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-            Process.Start(startInfo)
+            _ = Process.Start(startInfo)
                 ?? throw new InvalidOperationException("Не удалось запустить восстановление.");
 
             MessageBox.Show(
