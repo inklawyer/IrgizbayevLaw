@@ -11,7 +11,7 @@ Repository baseline
 - Baseline commit: d07b26b38400d9145e6f3396ae4d1fd55fbf0330
 - Working branch: fix/startup-staticresource-diagnostics
 - Pull request: https://github.com/inklawyer/IrgizbayevLaw/pull/1
-- Final source revision for this status: pending the documentation commit and resulting workflow.
+- Source revision containing the startup fixes and README update: f56fbce647d65163e71b28ee0c6e6aac61bf638e. This status file was added in the next commit.
 
 Validation
 - GitHub Actions Windows workflow passed:
