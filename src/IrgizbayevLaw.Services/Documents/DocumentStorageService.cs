@@ -217,7 +217,7 @@ FROM DocumentRegistrations WHERE DocumentId=$id ORDER BY RegistrationId;";
     }
 
     public async Task<IReadOnlyList<DocumentArchiveItem>> SearchAsync(string? query = null, int take = 500,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int? year = null)
     {
         take = Math.Clamp(take, 1, 5000);
         await using var connection = new SqliteConnection(connectionString);
@@ -230,7 +230,14 @@ FROM DocumentRegistrations WHERE DocumentId=$id ORDER BY RegistrationId;";
          (SELECT ca.CaseNumber FROM DocumentLinks l JOIN Cases ca ON ca.CaseId=l.CaseId WHERE l.DocumentId=d.DocumentId LIMIT 1),
          (SELECT a.AssignmentNumber FROM DocumentLinks l JOIN Assignments a ON a.AssignmentId=l.AssignmentId WHERE l.DocumentId=d.DocumentId LIMIT 1),
          'Без связи')
-FROM Documents d WHERE d.IsVoided=0 ORDER BY d.CreatedAt DESC;";
+FROM Documents d WHERE d.IsVoided=0
+ AND ($year IS NULL
+   OR EXISTS (SELECT 1 FROM DocumentLinks l JOIN Cases ca ON ca.CaseId=l.CaseId WHERE l.DocumentId=d.DocumentId AND ca.Year=$year)
+   OR EXISTS (SELECT 1 FROM DocumentLinks l JOIN Assignments a ON a.AssignmentId=l.AssignmentId WHERE l.DocumentId=d.DocumentId AND a.Year=$year)
+   OR (NOT EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentId=d.DocumentId AND (l.CaseId IS NOT NULL OR l.AssignmentId IS NOT NULL))
+       AND substr(d.CreatedAt,1,4)=CAST($year AS TEXT)))
+ORDER BY d.CreatedAt DESC;";
+        command.Parameters.AddWithValue("$year", (object?)year ?? DBNull.Value);
         var items = new List<DocumentArchiveItem>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var term = query?.Trim();

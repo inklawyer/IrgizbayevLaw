@@ -38,6 +38,10 @@
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <DockPanel Grid.Row="0" Margin="0,0,0,22">
                 <TextBlock x:Name="PageTitle" Text="Главная" FontSize="27" FontWeight="SemiBold" Foreground="#263746"/>
+                <StackPanel x:Name="YearFilterPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock Text="Год учета:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#687784"/>
+                    <ComboBox x:Name="YearFilterBox" Width="115" Height="34" VerticalContentAlignment="Center" SelectionChanged="YearFilterBox_SelectionChanged"/>
+                </StackPanel>
                 <TextBox x:Name="GlobalSearchBox" Width="310" Height="34" VerticalContentAlignment="Center" Padding="10,0"
                          HorizontalAlignment="Right" TextChanged="GlobalSearchBox_TextChanged" ToolTip="Поиск по клиентам"/>
             </DockPanel>

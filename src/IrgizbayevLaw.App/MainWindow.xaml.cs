@@ -22,6 +22,8 @@ public partial class MainWindow : Window
 {
     private readonly string _databasePath;
     private readonly DbContextOptions<PracticeDbContext> _dbOptions;
+    private bool _isLoadingYearOptions;
+    private int? SelectedYear => YearFilterBox.SelectedItem is string value && int.TryParse(value, out var year) ? year : null;
 
     public MainWindow(string databasePath)
     {
@@ -30,10 +32,52 @@ public partial class MainWindow : Window
         _dbOptions = new DbContextOptionsBuilder<PracticeDbContext>()
             .UseSqlite($"Data Source={_databasePath};Foreign Keys=True;Pooling=True")
             .Options;
-        Loaded += async (_, _) => await RefreshDashboardAsync();
+        Loaded += async (_, _) =>
+        {
+            await InitializeYearFilterAsync();
+            await RefreshDashboardAsync();
+        };
     }
 
     private PracticeDbContext CreateDb() => new(_dbOptions);
+
+    private async Task InitializeYearFilterAsync()
+    {
+        _isLoadingYearOptions = true;
+        try
+        {
+            var years = new HashSet<int> { DateTime.Today.Year };
+            await using (var db = CreateDb())
+            {
+                years.UnionWith(await db.Cases.AsNoTracking().Select(x => x.Year).Distinct().ToListAsync());
+                years.UnionWith(await db.Assignments.AsNoTracking().Select(x => x.Year).Distinct().ToListAsync());
+            }
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_databasePath};Foreign Keys=True"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SELECT DISTINCT CAST(substr(CreatedAt,1,4) AS INTEGER) FROM Documents WHERE IsVoided=0;";
+                await using var reader = await command.ExecuteReaderAsync();
+                while (await reader.ReadAsync())
+                    if (!reader.IsDBNull(0)) years.Add(reader.GetInt32(0));
+            }
+            YearFilterBox.ItemsSource = new[] { "Все годы" }.Concat(years.OrderByDescending(x => x).Select(x => x.ToString(CultureInfo.InvariantCulture))).ToList();
+            YearFilterBox.SelectedItem = DateTime.Today.Year.ToString(CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить список годов", ex); }
+        finally { _isLoadingYearOptions = false; }
+    }
+
+    private async void YearFilterBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingYearOptions || !IsLoaded) return;
+        if (HomePage.Visibility == Visibility.Visible) await RefreshDashboardAsync();
+        else if (CasesPage.Visibility == Visibility.Visible) await LoadCasesAsync(GlobalSearchBox.Text);
+        else if (AssignmentsPage.Visibility == Visibility.Visible) await LoadAssignmentsAsync(GlobalSearchBox.Text);
+        else if (DocumentsPage.Visibility == Visibility.Visible) await LoadDocumentsAsync(GlobalSearchBox.Text);
+    }
+
+    
 
     private async Task RefreshDashboardAsync()
     {
@@ -41,9 +85,14 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             var clients = await db.Clients.CountAsync(x => !x.IsArchived);
-            var cases = await db.Cases.CountAsync(x => !x.IsVoided);
+            var selectedYear = SelectedYear;
+            var cases = selectedYear.HasValue
+                ? await db.Cases.CountAsync(x => !x.IsVoided && x.Year == selectedYear.Value)
+                : await db.Cases.CountAsync(x => !x.IsVoided);
             var deadlines = await db.Deadlines.CountAsync(x => x.Status != "Completed" && x.Status != "Cancelled");
-            var assignments = await db.Assignments.CountAsync(x => !x.IsVoided);
+            var assignments = selectedYear.HasValue
+                ? await db.Assignments.CountAsync(x => !x.IsVoided && x.Year == selectedYear.Value)
+                : await db.Assignments.CountAsync(x => !x.IsVoided);
             ClientCountText.Text = clients.ToString();
             CaseCountText.Text = cases.ToString();
             DeadlineCountText.Text = deadlines.ToString();
@@ -131,6 +180,7 @@ public partial class MainWindow : Window
     {
         if (sender is not Button button) return;
         var section = button.Tag?.ToString() ?? "Home";
+        YearFilterPanel.Visibility = section is "Home" or "Cases" or "Assignments" or "Documents" or "Archive" ? Visibility.Visible : Visibility.Collapsed;
         HomePage.Visibility = section == "Home" ? Visibility.Visible : Visibility.Collapsed;
         ClientsPage.Visibility = section == "Clients" ? Visibility.Visible : Visibility.Collapsed;
         DeadlinesPage.Visibility = section == "Deadlines" ? Visibility.Visible : Visibility.Collapsed;
@@ -513,7 +563,7 @@ public partial class MainWindow : Window
         try
         {
             var service = CreateDocumentService();
-            var items = await service.SearchAsync(query);
+            var items = await service.SearchAsync(query, year: SelectedYear);
             DocumentsGrid.ItemsSource = items.Select(x => new DocumentRow(x.DocumentId, x.OriginalFileName,
                 x.LinkedTo, x.FileSize, x.Sha256, x.StorageRelativePath)).ToList();
             DocumentResultText.Text = $"Найдено: {items.Count}";
@@ -632,7 +682,7 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var items = await new CaseService(db).SearchAsync(query);
+            var items = await new CaseService(db).SearchAsync(query, year: SelectedYear);
             CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseId, x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.Year, (x.ServicePrice / 100m).ToString("N2", CultureInfo.CurrentCulture), ContractStatusName(x.ContractStatus))).ToList();
             CaseResultText.Text = $"Найдено: {items.Count}";
         }
@@ -644,7 +694,7 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var items = await new AssignmentService(db).SearchAsync(query);
+            var items = await new AssignmentService(db).SearchAsync(query, year: SelectedYear);
             AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentId, x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.Year, (x.ServicePrice / 100m).ToString("N2", CultureInfo.CurrentCulture), ContractStatusName(x.ContractStatus))).ToList();
             AssignmentResultText.Text = $"Найдено: {items.Count}";
         }

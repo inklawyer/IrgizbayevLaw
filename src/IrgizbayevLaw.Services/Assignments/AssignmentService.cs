@@ -49,11 +49,11 @@ public sealed class AssignmentService(PracticeDbContext db)
     }
 
     public async Task<List<Assignment>> SearchAsync(string? query, int take = 1000,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int? year = null)
     {
         take = Math.Clamp(take, 1, 5000);
         var items = await db.Assignments.AsNoTracking().Include(x => x.Client)
-            .Where(x => !x.IsVoided)
+            .Where(x => !x.IsVoided && (!year.HasValue || x.Year == year.Value))
             .OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo)
             .ToListAsync(cancellationToken);
 
