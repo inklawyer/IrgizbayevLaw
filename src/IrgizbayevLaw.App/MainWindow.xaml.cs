@@ -13,6 +13,7 @@ using IrgizbayevLaw.Services.Deadlines;
 using IrgizbayevLaw.Services.Documents;
 using IrgizbayevLaw.Services.Finance;
 using IrgizbayevLaw.Services.Contracts;
+using IrgizbayevLaw.Services.Backup;
 using Microsoft.EntityFrameworkCore;
 
 namespace IrgizbayevLaw.App;
@@ -128,7 +129,8 @@ public partial class MainWindow : Window
         DocumentsPage.Visibility = section is "Documents" or "Archive" ? Visibility.Visible : Visibility.Collapsed;
         FinancePage.Visibility = section == "Finance" ? Visibility.Visible : Visibility.Collapsed;
         ContractsPage.Visibility = section == "Contracts" ? Visibility.Visible : Visibility.Collapsed;
-        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" or "Documents" or "Archive" or "Finance" or "Contracts" ? Visibility.Collapsed : Visibility.Visible;
+        SettingsPage.Visibility = section == "Settings" ? Visibility.Visible : Visibility.Collapsed;
+        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" or "Documents" or "Archive" or "Finance" or "Contracts" or "Settings" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = button.Content?.ToString() ?? "Раздел";
         ComingSoonTitle.Text = PageTitle.Text;
         GlobalSearchBox.Text = "";
@@ -151,6 +153,45 @@ public partial class MainWindow : Window
         else if (DocumentsPage.Visibility == Visibility.Visible) await LoadDocumentsAsync(GlobalSearchBox.Text);
         else if (FinancePage.Visibility == Visibility.Visible) await LoadFinanceAsync(GlobalSearchBox.Text);
         else if (ContractsPage.Visibility == Visibility.Visible) await LoadContractsAsync(GlobalSearchBox.Text);
+    }
+
+    private async void CreateBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new Microsoft.Win32.SaveFileDialog { Title = "Сохранить резервную копию", Filter = "Резервная копия IRGIZBAYEV LAW|*.zip", FileName = $"IRGIZBAYEV_LAW_backup_{DateTime.Now:yyyyMMdd_HHmm}.zip", AddExtension = true, DefaultExt = ".zip" };
+        if (picker.ShowDialog(this) != true) return;
+        try
+        {
+            var service = new BackupService(_databasePath, Path.Combine(Path.GetDirectoryName(_databasePath)!, "Documents"));
+            var result = await service.CreateAsync(picker.FileName);
+            MessageBox.Show($"Резервная копия создана.\n\nФайл: {result.ArchivePath}\nДокументов: {result.DocumentFileCount}\nОбщий размер файлов: {result.DocumentBytes:N0} байт",
+                "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось создать резервную копию", ex); }
+    }
+
+    private async void RestoreBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Title = "Выберите резервную копию IRGIZBAYEV LAW", Filter = "Резервная копия IRGIZBAYEV LAW|*.zip|Все файлы|*.*", CheckFileExists = true };
+        if (picker.ShowDialog(this) != true) return;
+        try
+        {
+            var service = new BackupService(_databasePath, Path.Combine(Path.GetDirectoryName(_databasePath)!, "Documents"));
+            var preview = await service.InspectAsync(picker.FileName);
+            var confirm = MessageBox.Show(
+                $"Восстановить данные из выбранной копии? Текущая база и архив документов будут заменены.\n\nДата копии: {preview.CreatedAt.LocalDateTime:g}\nДокументов: {preview.DocumentFileCount}\nРазмер документов: {preview.DocumentBytes:N0} байт\n\nПеред продолжением закройте открытые окна файлов и документов.",
+                "Подтверждение восстановления", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.Yes) return;
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            await service.RestoreAsync(picker.FileName);
+            var restart = MessageBox.Show("Восстановление завершено. Перезапустить программу сейчас?", "IRGIZBAYEV LAW",
+                MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (restart == MessageBoxResult.Yes && Environment.ProcessPath is string executable)
+            {
+                Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true });
+                Application.Current.Shutdown();
+            }
+        }
+        catch (Exception ex) { ShowError("Не удалось восстановить резервную копию", ex); }
     }
 
     private async Task LoadContractsAsync(string query = "")
