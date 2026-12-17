@@ -151,6 +151,7 @@ public partial class MainWindow : Window
         else if (section == "Contracts") await LoadContractsAsync();
         else if (section == "Reports") await LoadReportsAsync();
         else if (section == "Audit") await LoadAuditAsync();
+        else if (section == "Settings") await LoadSettingsAsync();
         else if (section == "Home") await RefreshDashboardAsync();
     }
 
