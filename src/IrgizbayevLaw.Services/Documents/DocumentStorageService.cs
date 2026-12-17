@@ -27,6 +27,9 @@ public sealed record RegisteredDocument(
     string Direction,
     int SequenceNo);
 
+public sealed record DocumentArchiveItem(long DocumentId, string OriginalFileName, string StorageRelativePath,
+    long FileSize, string Sha256, string CreatedAt, string LinkedTo);
+
 /// <summary>
 /// Stores each physical file once. Registrations are independent per case/assignment,
 /// so one file can receive different registration numbers in several matters.
@@ -211,6 +214,37 @@ FROM DocumentRegistrations WHERE DocumentId=$id ORDER BY RegistrationId;";
             result.Add(new RegisteredDocument(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
                 reader.GetString(3), reader.GetInt32(4)));
         return result;
+    }
+
+    public async Task<IReadOnlyList<DocumentArchiveItem>> SearchAsync(string? query = null, int take = 500,
+        CancellationToken cancellationToken = default)
+    {
+        take = Math.Clamp(take, 1, 5000);
+        await using var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = @"SELECT d.DocumentId, d.OriginalFileName, d.StorageRelativePath, d.FileSize,
+       COALESCE(d.Sha256,''), d.CreatedAt,
+       COALESCE(
+         (SELECT c.FullName FROM DocumentLinks l JOIN Clients c ON c.ClientId=l.ClientId WHERE l.DocumentId=d.DocumentId LIMIT 1),
+         (SELECT ca.CaseNumber FROM DocumentLinks l JOIN Cases ca ON ca.CaseId=l.CaseId WHERE l.DocumentId=d.DocumentId LIMIT 1),
+         (SELECT a.AssignmentNumber FROM DocumentLinks l JOIN Assignments a ON a.AssignmentId=l.AssignmentId WHERE l.DocumentId=d.DocumentId LIMIT 1),
+         'Без связи')
+FROM Documents d WHERE d.IsVoided=0 ORDER BY d.CreatedAt DESC;";
+        var items = new List<DocumentArchiveItem>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var term = query?.Trim();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var item = new DocumentArchiveItem(reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
+                reader.GetInt64(3), reader.GetString(4), reader.GetString(5), reader.GetString(6));
+            if (string.IsNullOrEmpty(term) ||
+                item.OriginalFileName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                item.LinkedTo.Contains(term, StringComparison.OrdinalIgnoreCase))
+                items.Add(item);
+            if (items.Count >= take) break;
+        }
+        return items;
     }
 
     public async Task<StoredDocument> GetAsync(long documentId, CancellationToken cancellationToken = default)
