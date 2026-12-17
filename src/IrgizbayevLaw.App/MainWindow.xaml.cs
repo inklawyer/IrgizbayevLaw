@@ -1238,9 +1238,16 @@ internal sealed class ContractEntryWindow : Window
     public DateOnly? ContractDate => _date.SelectedDate is DateTime value ? DateOnly.FromDateTime(value) : null;
     public string SignedBy => _signedBy.SelectedValue?.ToString() ?? "User";
     public string? Notes => string.IsNullOrWhiteSpace(_notes.Text) ? null : _notes.Text.Trim();
-    public long? AmountTiyn => string.IsNullOrWhiteSpace(_amount.Text) ? null :
-        decimal.TryParse(_amount.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out var amount) && amount >= 0
-            ? (long?)decimal.ToInt64(decimal.Round(amount * 100m, 0, MidpointRounding.AwayFromZero)) : -1;
+    public long? AmountTiyn
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_amount.Text)) return null;
+            if (!decimal.TryParse(_amount.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out var amount) || amount < 0) return -1;
+            try { return checked((long?)decimal.ToInt64(decimal.Round(amount * 100m, 0, MidpointRounding.AwayFromZero))); }
+            catch (OverflowException) { return -1; }
+        }
+    }
 
     public ContractEntryWindow(string databasePath)
     {
