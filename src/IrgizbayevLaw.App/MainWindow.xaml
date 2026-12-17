@@ -74,10 +74,10 @@
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" Margin="0,0,0,12">
                         <Button Content="Добавить срок" Width="130" Height="34" Click="AddDeadline_Click"/>
-                        <Button Content="Обновить" Width="100" Height="34" Margin="8,0,0,0" Click="RefreshDeadlines_Click"/>
+                        <Button Content="Отметить исполненным" Width="180" Height="34" Margin="8,0,0,0" Click="CompleteDeadline_Click"/><Button Content="Перенести срок" Width="135" Height="34" Margin="8,0,0,0" Click="RescheduleDeadline_Click"/><Button Content="Обновить" Width="100" Height="34" Margin="8,0,0,0" Click="RefreshDeadlines_Click"/>
                         <TextBlock x:Name="DeadlineResultText" Text="Даты указываются пользователем вручную" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
                     </DockPanel>
-                    <DataGrid x:Name="DeadlinesGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                    <DataGrid x:Name="DeadlinesGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" MouseDoubleClick="DeadlineDetails_MouseDoubleClick" ToolTip="Дважды щёлкните по сроку, чтобы посмотреть его историю">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Срок" Binding="{Binding Title}" Width="2*"/>
                             <DataGridTextColumn Header="Дата" Binding="{Binding DueDate}" Width="*"/>
