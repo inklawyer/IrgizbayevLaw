@@ -25,13 +25,14 @@ Validation
 - Workflow run: https://github.com/inklawyer/IrgizbayevLaw/actions/runs/49981899008
 
 Not yet verified
-- Manual installation of this artifact on the user's Windows computer.
-- Actual first launch and repeat launch of the installed application.
-- Whether the original StaticResourceExtension error is resolved at runtime. The source fix addresses the confirmed resource ordering issue, and the improved dialog will expose full details if any startup error remains.
+- Repeat launch of the installed application and confirmation that previously saved data remains present.
+- Core user scenarios with test data (client, matter, assignment, deadline, document and payment).
+- The original StaticResourceExtension error is resolved at runtime: the user confirmed the first installed launch on Windows on 2026-12-17 and provided a screenshot of the loaded main window. The screenshot shows an empty new database (all counters are zero).
 
 Acceptance status
 - Source changes: completed on the working branch.
 - Windows CI build and automated tests: passed.
 - Installer artifact: created by CI.
-- Installed application runtime checks: pending.
-- Pull request remains a draft until runtime acceptance is complete.
+- First installed application launch: confirmed by the user on Windows on 2026-12-17.
+- Repeat launch, data retention and core user scenarios: pending.
+- Pull request remains a draft until remaining runtime acceptance checks are complete.
