@@ -1,11 +1,14 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Diagnostics;
+using Microsoft.Win32;
 using IrgizbayevLaw.Core.Entities;
 using IrgizbayevLaw.Infrastructure.Database;
 using IrgizbayevLaw.Services.Clients;
 using IrgizbayevLaw.Services.Cases;
 using IrgizbayevLaw.Services.Assignments;
 using IrgizbayevLaw.Services.Deadlines;
+using IrgizbayevLaw.Services.Documents;
 using Microsoft.EntityFrameworkCore;
 
 namespace IrgizbayevLaw.App;
@@ -118,7 +121,8 @@ public partial class MainWindow : Window
         DeadlinesPage.Visibility = section == "Deadlines" ? Visibility.Visible : Visibility.Collapsed;
         CasesPage.Visibility = section == "Cases" ? Visibility.Visible : Visibility.Collapsed;
         AssignmentsPage.Visibility = section == "Assignments" ? Visibility.Visible : Visibility.Collapsed;
-        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" ? Visibility.Collapsed : Visibility.Visible;
+        DocumentsPage.Visibility = section is "Documents" or "Archive" ? Visibility.Visible : Visibility.Collapsed;
+        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" or "Documents" or "Archive" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = button.Content?.ToString() ?? "Раздел";
         ComingSoonTitle.Text = PageTitle.Text;
         GlobalSearchBox.Text = "";
@@ -126,6 +130,7 @@ public partial class MainWindow : Window
         else if (section == "Deadlines") await LoadDeadlinesAsync();
         else if (section == "Cases") await LoadCasesAsync();
         else if (section == "Assignments") await LoadAssignmentsAsync();
+        else if (section is "Documents" or "Archive") await LoadDocumentsAsync();
         else if (section == "Home") await RefreshDashboardAsync();
     }
 
@@ -135,6 +140,65 @@ public partial class MainWindow : Window
         if (ClientsPage.Visibility == Visibility.Visible) await LoadClientsAsync(GlobalSearchBox.Text);
         else if (CasesPage.Visibility == Visibility.Visible) await LoadCasesAsync(GlobalSearchBox.Text);
         else if (AssignmentsPage.Visibility == Visibility.Visible) await LoadAssignmentsAsync(GlobalSearchBox.Text);
+        else if (DocumentsPage.Visibility == Visibility.Visible) await LoadDocumentsAsync(GlobalSearchBox.Text);
+    }
+
+    private async Task LoadDocumentsAsync(string query = "")
+    {
+        try
+        {
+            var service = CreateDocumentService();
+            var items = await service.SearchAsync(query);
+            DocumentsGrid.ItemsSource = items.Select(x => new DocumentRow(x.DocumentId, x.OriginalFileName,
+                x.LinkedTo, x.FileSize, x.Sha256, x.StorageRelativePath)).ToList();
+            DocumentResultText.Text = $"Найдено: {items.Count}";
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить электронный архив", ex); }
+    }
+
+    private DocumentStorageService CreateDocumentService() =>
+        new($"Data Source={_databasePath};Foreign Keys=True;Pooling=True",
+            Path.Combine(Path.GetDirectoryName(_databasePath)!, "Documents"));
+
+    private async void AddDocument_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new DocumentEntryWindow(_databasePath) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var stored = await CreateDocumentService().AddAsync(dialog.FilePath, dialog.ClientId, dialog.CaseId, dialog.AssignmentId);
+            await LoadDocumentsAsync();
+            MessageBox.Show($"Файл добавлен в электронный архив.\n\n{stored.OriginalFileName}\nРазмер: {stored.FileSize:N0} байт",
+                "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось добавить документ", ex); }
+    }
+
+    private async void OpenDocument_Click(object sender, RoutedEventArgs e)
+    {
+        if (DocumentsGrid.SelectedItem is not DocumentRow row) { MessageBox.Show("Сначала выберите документ в списке."); return; }
+        try
+        {
+            var item = await CreateDocumentService().GetAsync(row.DocumentId);
+            var path = CreateDocumentService().GetAbsolutePath(item.StorageRelativePath);
+            if (!File.Exists(path)) { MessageBox.Show("Файл отсутствует в хранилище. Добавьте его заново из исходного места."); return; }
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex) { ShowError("Не удалось открыть документ", ex); }
+    }
+
+    private async void AddDocumentVersion_Click(object sender, RoutedEventArgs e)
+    {
+        if (DocumentsGrid.SelectedItem is not DocumentRow row) { MessageBox.Show("Сначала выберите документ в списке."); return; }
+        var picker = new OpenFileDialog { Title = "Выберите новый файл версии", Filter = "Документы и изображения|*.pdf;*.doc;*.docx;*.rtf;*.odt;*.xls;*.xlsx;*.jpg;*.jpeg;*.png;*.tif;*.tiff|Все файлы|*.*" };
+        if (picker.ShowDialog(this) != true) return;
+        try
+        {
+            var version = await CreateDocumentService().AddVersionAsync(row.DocumentId, picker.FileName);
+            await LoadDocumentsAsync();
+            MessageBox.Show($"Новая версия сохранена: {version.OriginalFileName}", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось сохранить новую версию", ex); }
     }
 
     private async void AddClient_Click(object sender, RoutedEventArgs e)
@@ -358,7 +422,7 @@ public partial class MainWindow : Window
         "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Error);
 
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
-    private sealed record DeadlineRow(long DeadlineId, string Title, string DueDate, string StatusText, string LinkText, string Description);
+    private sealed record DocumentRow(long DocumentId, string FileName, string LinkedTo, long FileSize, string Sha256, string RelativePath);\n    private sealed record DeadlineRow(long DeadlineId, string Title, string DueDate, string StatusText, string LinkText, string Description);
     private sealed record CaseRow(long CaseId, string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, long ServicePrice, string ContractStatusText);
     private sealed record AssignmentRow(long AssignmentId, string AssignmentNumber, string ClientName, string Title, int Year, long ServicePrice, string ContractStatusText);
 }
@@ -545,6 +609,57 @@ internal sealed class RescheduleDeadlineWindow : Window
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
         var save = new Button { Content = "Сохранить перенос", Width = 140, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         save.Click += (_, _) => { if (Reason.Length == 0) { MessageBox.Show("Укажите причину переноса."); return; } DialogResult = true; };
+        buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true });
+        panel.Children.Add(buttons); Content = panel;
+    }
+}
+
+
+internal sealed record DocumentTargetOption(long? ClientId, long? CaseId, long? AssignmentId, string Label);
+
+internal sealed class DocumentEntryWindow : Window
+{
+    private readonly string _databasePath;
+    private readonly TextBox _file = new() { IsReadOnly = true };
+    private readonly ComboBox _target = new();
+    public string FilePath => _file.Text;
+    private DocumentTargetOption? SelectedTarget => _target.SelectedItem as DocumentTargetOption;
+    public long? ClientId => SelectedTarget?.ClientId;
+    public long? CaseId => SelectedTarget?.CaseId;
+    public long? AssignmentId => SelectedTarget?.AssignmentId;
+
+    public DocumentEntryWindow(string databasePath)
+    {
+        _databasePath = databasePath;
+        Title = "Добавить документ в архив"; Width = 540; Height = 300; ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        panel.Children.Add(new TextBlock { Text = "Файл *", Margin = new Thickness(0, 4, 0, 5) });
+        var choose = new Button { Content = "Выбрать файл…", Width = 140, Height = 32, HorizontalAlignment = HorizontalAlignment.Left };
+        choose.Click += (_, _) =>
+        {
+            var picker = new OpenFileDialog { Title = "Выберите документ", Filter = "Документы и изображения|*.pdf;*.doc;*.docx;*.rtf;*.odt;*.xls;*.xlsx;*.jpg;*.jpeg;*.png;*.tif;*.tiff|Все файлы|*.*" };
+            if (picker.ShowDialog(this) == true) _file.Text = picker.FileName;
+        };
+        panel.Children.Add(choose); _file.Margin = new Thickness(0, 5, 0, 0); panel.Children.Add(_file);
+        panel.Children.Add(new TextBlock { Text = "Связать с клиентом, делом или поручением", Margin = new Thickness(0, 14, 0, 5) });
+        _target.DisplayMemberPath = "Label"; panel.Children.Add(_target);
+        Loaded += async (_, _) =>
+        {
+            try
+            {
+                await using var db = new PracticeDbContext(new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite($"Data Source={_databasePath};Foreign Keys=True").Options);
+                var options = new List<DocumentTargetOption> { new(null, null, null, "Без связи — общий архив") };
+                options.AddRange(await db.Clients.AsNoTracking().Where(x => !x.IsArchived).OrderBy(x => x.FullName).Select(x => new DocumentTargetOption(x.ClientId, null, null, "Клиент: " + x.FullName)).ToListAsync());
+                options.AddRange(await db.Cases.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new DocumentTargetOption(null, x.CaseId, null, "Дело: " + x.CaseNumber + " — " + x.Title + " (" + x.Client!.FullName + ")")).ToListAsync());
+                options.AddRange(await db.Assignments.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new DocumentTargetOption(null, null, x.AssignmentId, "Поручение: " + x.AssignmentNumber + " — " + x.Title + " (" + x.Client!.FullName + ")")).ToListAsync());
+                _target.ItemsSource = options; _target.SelectedIndex = 0;
+            }
+            catch (Exception ex) { MessageBox.Show($"Не удалось загрузить список связей.\n\n{ex.Message}"); }
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+        var save = new Button { Content = "Добавить в архив", Width = 140, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) => { if (string.IsNullOrWhiteSpace(FilePath) || !File.Exists(FilePath)) { MessageBox.Show("Сначала выберите существующий файл."); return; } DialogResult = true; };
         buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true });
         panel.Children.Add(buttons); Content = panel;
     }
