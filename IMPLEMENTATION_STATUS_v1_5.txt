@@ -1,0 +1,44 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v1.5
+Date: 2026-12-17
+
+Scope of this increment
+- Fixed WPF navigation resource lookup by moving Window.Resources before controls that use StaticResource NavButton.
+- Separated database initialization errors from window creation/show errors.
+- Error dialogs display Exception.ToString() with full stack trace and inner exception details.
+- Made client search case-insensitive for Cyrillic and Latin text in client names, IIN and contacts.
+
+Repository baseline and review
+- Default branch: main
+- Baseline commit: d07b26b38400d9145e6f3396ae4d1fd55fbf0330
+- Working branch: fix/startup-staticresource-diagnostics
+- Pull request: https://github.com/inklawyer/IrgizbayevLaw/pull/1
+- Source and test revision verified by CI: 37411b1f1561ef5a8b4f2694164c81d2b70df399
+
+Automated Windows validation
+- Schema and source-structure checks: passed.
+- NuGet restore: passed.
+- Full Release solution build: passed.
+- Automated tests, including uppercase, lowercase and mixed-case Cyrillic client search: passed.
+- Self-contained win-x64 publish: passed.
+- Inno Setup installer build and artifact upload: passed.
+- Workflow: https://github.com/inklawyer/IrgizbayevLaw/actions/runs/49986314309
+
+Manual checks on the user's Windows computer
+- First and repeat launches of the installed app: passed.
+- Client, court cases, assignments and deadlines list screens opened.
+- Add Client dialog opened.
+- With user approval, one fictitious client named ТЕСТОВЫЙ КЛИЕНТ was created with all optional personal fields left blank.
+- On the previously installed build, search required matching uppercase letters. After installing the updated build, the user confirmed that lowercase `тестовый клиент` finds `ТЕСТОВЫЙ КЛИЕНТ`.
+
+Still pending
+- Install the updated artifact and manually confirm that lowercase and mixed-case Cyrillic search finds ТЕСТОВЫЙ КЛИЕНТ.
+- Close and reopen the updated application, then confirm the test client remains in the database.
+- Verify create/search scenarios for cases, assignments and deadlines.
+- Verify document and finance workflows and remaining acceptance criteria.
+- The new icon improvement has not been implemented; the executable and installer do not yet define a branded .ico.
+
+Acceptance status
+- Startup fix: confirmed by successful first and repeat Windows launches.
+- Updated client search: source and automated tests passed; manual retest in the updated installation is pending.
+- Test record persistence after restart: passed; ТЕСТОВЫЙ КЛИЕНТ remained in the database.
+- Pull request remains a draft until the remaining runtime acceptance checks are complete.

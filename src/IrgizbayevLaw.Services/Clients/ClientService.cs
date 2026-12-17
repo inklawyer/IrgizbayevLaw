@@ -32,13 +32,18 @@ public sealed class ClientService(PracticeDbContext db)
         if (normalized.Length == 0) return Array.Empty<Client>();
         take = Math.Clamp(take, 1, 500);
 
-        return await db.Clients.AsNoTracking().Include(x => x.Contacts)
-            .Where(x => x.FullName.Contains(normalized) ||
-                        (x.Iin != null && x.Iin.Contains(normalized)) ||
-                        x.Contacts.Any(c => c.ContactValue.Contains(normalized)))
+        // SQLite's default case folding only handles ASCII. Filter the local client
+        // registry in .NET so Cyrillic names work regardless of letter case.
+        var clients = await db.Clients.AsNoTracking().Include(x => x.Contacts)
             .OrderBy(x => x.FullName)
-            .Take(take)
             .ToListAsync(cancellationToken);
+
+        return clients.Where(x =>
+                ContainsIgnoreCase(x.FullName, normalized) ||
+                ContainsIgnoreCase(x.Iin, normalized) ||
+                x.Contacts.Any(c => ContainsIgnoreCase(c.ContactValue, normalized)))
+            .Take(take)
+            .ToList();
     }
 
     public async Task<Client> GetAsync(long clientId, CancellationToken cancellationToken = default)
@@ -158,6 +163,9 @@ public sealed class ClientService(PracticeDbContext db)
         client.UpdatedAt = DateTimeOffset.UtcNow.ToString("O");
         await db.SaveChangesAsync(cancellationToken);
     }
+
+    private static bool ContainsIgnoreCase(string? value, string query) =>
+        value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
 
     private static string? Normalize(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
