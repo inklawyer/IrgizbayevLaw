@@ -60,7 +60,7 @@
                         <Button Content="Добавить клиента" Width="150" Height="34" Click="AddClient_Click" HorizontalAlignment="Left"/>
                         <TextBlock x:Name="ClientResultText" Text="" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
                     </DockPanel>
-                    <DataGrid x:Name="ClientsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single">
+                    <DataGrid x:Name="ClientsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single" MouseDoubleClick="ClientsGrid_MouseDoubleClick" ToolTip="Дважды щёлкните по клиенту, чтобы открыть карточку">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="ФИО" Binding="{Binding FullName}" Width="2*"/>
                             <DataGridTextColumn Header="ИИН" Binding="{Binding Iin}" Width="*"/>
