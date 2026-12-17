@@ -35,10 +35,10 @@ public sealed class IncrementWorkflowTests
         var savedCase = await db.Cases.SingleAsync(x => x.CaseId == matter.CaseId);
         var savedAssignment = await db.Assignments.SingleAsync(x => x.AssignmentId == assignment.AssignmentId);
         Assert.Equal("2026-ГД-001", savedCase.CaseNumber);
-        Assert.Equal(125050, savedCase.ServicePrice);
+        Assert.Equal(125050L, savedCase.ServicePrice);
         Assert.Equal("Новое дело", savedCase.Title);
         Assert.Equal("2026-ПР-001", savedAssignment.AssignmentNumber);
-        Assert.Equal(250075, savedAssignment.ServicePrice);
+        Assert.Equal(250075L, savedAssignment.ServicePrice);
         Assert.Equal("Новое поручение", savedAssignment.Title);
     }
 
@@ -66,7 +66,7 @@ public sealed class IncrementWorkflowTests
         var obligations = await service.GetOpenObligationsAsync();
         var obligation = Assert.Single(obligations);
         Assert.Equal("2026-ГД-002", obligation.MatterLabel.Replace("Дело ", ""));
-        Assert.Equal(5000, obligation.Outstanding);
+        Assert.Equal(5000L, obligation.Outstanding);
         Assert.Equal("User", obligation.FromParty);
         Assert.Equal("Partner", obligation.ToParty);
     }
