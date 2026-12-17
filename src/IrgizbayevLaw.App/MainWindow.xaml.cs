@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Diagnostics;
 using Microsoft.Win32;
+using System.Globalization;
 using IrgizbayevLaw.Core.Entities;
 using IrgizbayevLaw.Infrastructure.Database;
 using IrgizbayevLaw.Services.Clients;
@@ -9,6 +10,7 @@ using IrgizbayevLaw.Services.Cases;
 using IrgizbayevLaw.Services.Assignments;
 using IrgizbayevLaw.Services.Deadlines;
 using IrgizbayevLaw.Services.Documents;
+using IrgizbayevLaw.Services.Finance;
 using Microsoft.EntityFrameworkCore;
 
 namespace IrgizbayevLaw.App;
@@ -122,7 +124,8 @@ public partial class MainWindow : Window
         CasesPage.Visibility = section == "Cases" ? Visibility.Visible : Visibility.Collapsed;
         AssignmentsPage.Visibility = section == "Assignments" ? Visibility.Visible : Visibility.Collapsed;
         DocumentsPage.Visibility = section is "Documents" or "Archive" ? Visibility.Visible : Visibility.Collapsed;
-        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" or "Documents" or "Archive" ? Visibility.Collapsed : Visibility.Visible;
+        FinancePage.Visibility = section == "Finance" ? Visibility.Visible : Visibility.Collapsed;
+        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" or "Documents" or "Archive" or "Finance" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = button.Content?.ToString() ?? "Раздел";
         ComingSoonTitle.Text = PageTitle.Text;
         GlobalSearchBox.Text = "";
@@ -131,6 +134,7 @@ public partial class MainWindow : Window
         else if (section == "Cases") await LoadCasesAsync();
         else if (section == "Assignments") await LoadAssignmentsAsync();
         else if (section is "Documents" or "Archive") await LoadDocumentsAsync();
+        else if (section == "Finance") await LoadFinanceAsync();
         else if (section == "Home") await RefreshDashboardAsync();
     }
 
@@ -141,6 +145,62 @@ public partial class MainWindow : Window
         else if (CasesPage.Visibility == Visibility.Visible) await LoadCasesAsync(GlobalSearchBox.Text);
         else if (AssignmentsPage.Visibility == Visibility.Visible) await LoadAssignmentsAsync(GlobalSearchBox.Text);
         else if (DocumentsPage.Visibility == Visibility.Visible) await LoadDocumentsAsync(GlobalSearchBox.Text);
+        else if (FinancePage.Visibility == Visibility.Visible) await LoadFinanceAsync(GlobalSearchBox.Text);
+    }
+
+    private async Task LoadFinanceAsync(string query = "")
+    {
+        try
+        {
+            await using var db = CreateDb();
+            var service = new FinanceService(db);
+            var balance = await service.GetPartnerBalanceAsync();
+            FinanceBalanceText.Text = $"Пользователь должен партнеру: {balance.UserOwesPartner / 100m:N2} ₸   |   Партнер должен пользователю: {balance.PartnerOwesUser / 100m:N2} ₸";
+            var rows = await (from p in db.Payments.AsNoTracking()
+                              join c in db.Clients.AsNoTracking() on p.ClientId equals c.ClientId
+                              orderby p.PaymentDate descending, p.PaymentId descending
+                              select new PaymentRow(p.PaymentId, p.PaymentDate, c.FullName, p.Amount,
+                                  p.ReceivedBy, db.PaymentReversals.Any(r => r.PaymentId == p.PaymentId)))
+                .ToListAsync();
+            var term = query?.Trim();
+            if (!string.IsNullOrEmpty(term)) rows = rows.Where(x => x.ClientName.Contains(term, StringComparison.OrdinalIgnoreCase) || x.PaymentDate.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+            PaymentsGrid.ItemsSource = rows.Select(x => new PaymentRow(x.PaymentId, x.PaymentDate, x.ClientName,
+                x.Amount, x.ReceivedBy, x.IsReversed)).ToList();
+            PaymentResultText.Text = $"Поступлений: {rows.Count}";
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить платежи и расчеты", ex); }
+    }
+
+    private async void AddFinancialTerms_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new FinancialTermsEntryWindow(_databasePath) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedMatter is null) return;
+        try
+        {
+            await using var db = CreateDb();
+            var term = await new FinanceService(db).AddTermsAsync(new FinancialTermsDraft(
+                dialog.SelectedMatter.CaseId, dialog.SelectedMatter.AssignmentId, dialog.ValidFrom,
+                dialog.ContractParty, dialog.TaxRateBps, dialog.UserShareBps));
+            await LoadFinanceAsync();
+            MessageBox.Show($"Финансовые условия сохранены с {term.ValidFrom}.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось сохранить финансовые условия", ex); }
+    }
+
+    private async void AddPayment_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new PaymentEntryWindow(_databasePath) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedMatter is null) return;
+        try
+        {
+            await using var db = CreateDb();
+            await new FinanceService(db).RecordPaymentAsync(new PaymentDraft(dialog.ClientId, dialog.PaymentDate,
+                dialog.AmountTiyn, dialog.ReceivedBy, null, dialog.ReferenceNumber, dialog.Notes,
+                [new PaymentAllocationDraft(dialog.SelectedMatter.CaseId, dialog.SelectedMatter.AssignmentId, dialog.AmountTiyn)]));
+            await LoadFinanceAsync(); await RefreshDashboardAsync();
+            MessageBox.Show("Поступление сохранено. Расчет долей зафиксирован на дату поступления.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось зарегистрировать поступление. Проверьте, что для выбранного дела или поручения заданы финансовые условия.", ex); }
     }
 
     private async Task LoadDocumentsAsync(string query = "")
@@ -422,6 +482,12 @@ public partial class MainWindow : Window
         "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Error);
 
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
+    private sealed record PaymentRow(long PaymentId, string PaymentDate, string ClientName, long Amount, string ReceivedBy, bool IsReversed)
+    {
+        public string AmountTenге => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);
+        public string ReceiverText => ReceivedBy == "User" ? "Пользователь" : "Партнер";
+        public string StatusText => IsReversed ? "Отменен сторно" : "Проведен";
+    }
     private sealed record DocumentRow(long DocumentId, string FileName, string LinkedTo, long FileSize, string Sha256, string RelativePath);
     private sealed record DeadlineRow(long DeadlineId, string Title, string DueDate, string StatusText, string LinkText, string Description);
     private sealed record CaseRow(long CaseId, string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, long ServicePrice, string ContractStatusText);
@@ -663,5 +729,135 @@ internal sealed class DocumentEntryWindow : Window
         save.Click += (_, _) => { if (string.IsNullOrWhiteSpace(FilePath) || !File.Exists(FilePath)) { MessageBox.Show("Сначала выберите существующий файл."); return; } DialogResult = true; };
         buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true });
         panel.Children.Add(buttons); Content = panel;
+    }
+}
+
+
+internal sealed record FinanceMatterOption(long? CaseId, long? AssignmentId, string Label);
+
+internal static class FinanceInput
+{
+    public static bool TryPercent(string value, out int basisPoints)
+    {
+        basisPoints = 0;
+        if (!decimal.TryParse(value, NumberStyles.Number, CultureInfo.CurrentCulture, out var percent) || percent < 0 || percent > 100) return false;
+        basisPoints = (int)decimal.Round(percent * 100m, 0, MidpointRounding.AwayFromZero);
+        return true;
+    }
+    public static bool TryTenge(string value, out long tiyn)
+    {
+        tiyn = 0;
+        if (!decimal.TryParse(value, NumberStyles.Number, CultureInfo.CurrentCulture, out var amount) || amount <= 0) return false;
+        try { tiyn = checked((long)decimal.Round(amount * 100m, 0, MidpointRounding.AwayFromZero)); return tiyn > 0; }
+        catch (OverflowException) { return false; }
+    }
+}
+
+internal sealed class FinancialTermsEntryWindow : Window
+{
+    private readonly string _databasePath;
+    private readonly ComboBox _matter = new(), _party = new();
+    private readonly DatePicker _date = new() { SelectedDate = DateTime.Today };
+    private readonly TextBox _tax = new() { Text = "0" }, _userShare = new() { Text = "50" };
+    public FinanceMatterOption? SelectedMatter => _matter.SelectedItem as FinanceMatterOption;
+    public DateOnly ValidFrom => DateOnly.FromDateTime(_date.SelectedDate ?? DateTime.Today);
+    public string ContractParty => _party.SelectedValue?.ToString() ?? "None";
+    public int TaxRateBps => FinanceInput.TryPercent(_tax.Text, out var v) ? v : -1;
+    public int UserShareBps => FinanceInput.TryPercent(_userShare.Text, out var v) ? v : -1;
+
+    public FinancialTermsEntryWindow(string databasePath)
+    {
+        _databasePath = databasePath; Title = "Финансовые условия"; Width = 520; Height = 390; ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        panel.Children.Add(new TextBlock { Text = "Дело или поручение *", Margin = new Thickness(0, 4, 0, 5) }); _matter.DisplayMemberPath = "Label"; panel.Children.Add(_matter);
+        panel.Children.Add(new TextBlock { Text = "Кем заключен договор *", Margin = new Thickness(0, 12, 0, 5) });
+        _party.ItemsSource = new[] { new KeyValuePair<string,string>("None","Договора нет"), new("User","Пользователем"), new("Partner","Партнером") };
+        _party.DisplayMemberPath = "Value"; _party.SelectedValuePath = "Key"; _party.SelectedIndex = 0; panel.Children.Add(_party);
+        panel.Children.Add(new TextBlock { Text = "Ставка удержания, % (укажите по вашему договору)", Margin = new Thickness(0, 12, 0, 5) }); panel.Children.Add(_tax);
+        panel.Children.Add(new TextBlock { Text = "Доля пользователя, % (партнер получает остаток)", Margin = new Thickness(0, 10, 0, 5) }); panel.Children.Add(_userShare);
+        panel.Children.Add(new TextBlock { Text = "Действуют с даты *", Margin = new Thickness(0, 10, 0, 5) }); panel.Children.Add(_date);
+        Loaded += async (_, _) =>
+        {
+            try
+            {
+                await using var db = new PracticeDbContext(new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite($"Data Source={_databasePath};Foreign Keys=True").Options);
+                var options = new List<FinanceMatterOption>();
+                options.AddRange(await db.Cases.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new FinanceMatterOption(x.CaseId, null, "Дело: " + x.CaseNumber + " — " + x.Title + " (" + x.Client!.FullName + ")")).ToListAsync());
+                options.AddRange(await db.Assignments.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new FinanceMatterOption(null, x.AssignmentId, "Поручение: " + x.AssignmentNumber + " — " + x.Title + " (" + x.Client!.FullName + ")")).ToListAsync());
+                _matter.ItemsSource = options; if (options.Count > 0) _matter.SelectedIndex = 0;
+            }
+            catch (Exception ex) { MessageBox.Show($"Не удалось загрузить список дел.\n\n{ex.Message}"); }
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var save = new Button { Content = "Сохранить условия", Width = 150, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) => { if (SelectedMatter is null || TaxRateBps < 0 || UserShareBps < 0 || (ContractParty == "None" && TaxRateBps != 0)) { MessageBox.Show("Выберите дело и проверьте ставки. Для варианта «Договора нет» ставка должна быть 0%."); return; } DialogResult = true; };
+        buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true }); panel.Children.Add(buttons); Content = panel;
+    }
+}
+
+internal sealed class PaymentEntryWindow : Window
+{
+    private readonly string _databasePath;
+    private readonly ComboBox _client = new(), _matter = new(), _receiver = new();
+    private readonly DatePicker _date = new() { SelectedDate = DateTime.Today };
+    private readonly TextBox _amount = new(), _reference = new(), _notes = new();
+    public long ClientId => (long)(_client.SelectedValue ?? 0L);
+    public FinanceMatterOption? SelectedMatter => _matter.SelectedItem as FinanceMatterOption;
+    public DateOnly PaymentDate => DateOnly.FromDateTime(_date.SelectedDate ?? DateTime.Today);
+    public long AmountTiyn => FinanceInput.TryTenge(_amount.Text, out var v) ? v : 0;
+    public string ReceivedBy => _receiver.SelectedValue?.ToString() ?? "User";
+    public string? ReferenceNumber => string.IsNullOrWhiteSpace(_reference.Text) ? null : _reference.Text.Trim();
+    public string? Notes => string.IsNullOrWhiteSpace(_notes.Text) ? null : _notes.Text.Trim();
+
+    public PaymentEntryWindow(string databasePath)
+    {
+        _databasePath = databasePath; Title = "Новое поступление"; Width = 520; Height = 470;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        Add(panel, "Клиент *", _client); _client.DisplayMemberPath = "FullName"; _client.SelectedValuePath = "ClientId";
+        Add(panel, "Дело или поручение *", _matter); _matter.DisplayMemberPath = "Label";
+        Add(panel, "Дата поступления *", _date);
+        Add(panel, "Сумма в тенге * (можно указать тиыны, например 1250,50)", _amount);
+        Add(panel, "Кому поступили деньги *", _receiver);
+        _receiver.ItemsSource = new[] { new KeyValuePair<string,string>("User","Пользователю"), new("Partner","Партнеру") };
+        _receiver.DisplayMemberPath = "Value"; _receiver.SelectedValuePath = "Key"; _receiver.SelectedIndex = 0;
+        Add(panel, "Номер чека / ссылки на платеж", _reference); Add(panel, "Примечание", _notes);
+        _client.SelectionChanged += async (_, _) => await LoadMattersAsync();
+        Loaded += async (_, _) =>
+        {
+            try
+            {
+                await using var db = new PracticeDbContext(new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite($"Data Source={_databasePath};Foreign Keys=True").Options);
+                _client.ItemsSource = await db.Clients.AsNoTracking().Where(x => !x.IsArchived).OrderBy(x => x.FullName).ToListAsync();
+                if (_client.Items.Count > 0) _client.SelectedIndex = 0;
+            }
+            catch (Exception ex) { MessageBox.Show($"Не удалось загрузить клиентов.\n\n{ex.Message}"); }
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var save = new Button { Content = "Сохранить поступление", Width = 170, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) => { if (ClientId <= 0 || SelectedMatter is null || AmountTiyn <= 0) { MessageBox.Show("Выберите клиента, связанное дело или поручение и укажите положительную сумму."); return; } DialogResult = true; };
+        buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true }); panel.Children.Add(buttons); Content = panel;
+    }
+
+    private async Task LoadMattersAsync()
+    {
+        if (ClientId <= 0 || !IsLoaded) return;
+        try
+        {
+            await using var db = new PracticeDbContext(new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite($"Data Source={_databasePath};Foreign Keys=True").Options);
+            var matters = new List<FinanceMatterOption>();
+            matters.AddRange(await db.Cases.AsNoTracking().Where(x => !x.IsVoided && x.ClientId == ClientId).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new FinanceMatterOption(x.CaseId, null, "Дело: " + x.CaseNumber + " — " + x.Title)).ToListAsync());
+            matters.AddRange(await db.Assignments.AsNoTracking().Where(x => !x.IsVoided && x.ClientId == ClientId).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new FinanceMatterOption(null, x.AssignmentId, "Поручение: " + x.AssignmentNumber + " — " + x.Title)).ToListAsync());
+            _matter.ItemsSource = matters; if (matters.Count > 0) _matter.SelectedIndex = 0;
+        }
+        catch (Exception ex) { MessageBox.Show($"Не удалось загрузить дела клиента.\n\n{ex.Message}"); }
+    }
+
+    private static void Add(Panel panel, string label, FrameworkElement control)
+    {
+        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 4), Foreground = System.Windows.Media.Brushes.DimGray });
+        if (control is TextBox tb) { tb.Height = 30; tb.Padding = new Thickness(7, 4, 7, 4); }
+        panel.Children.Add(control);
     }
 }
