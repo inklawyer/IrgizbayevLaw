@@ -153,7 +153,7 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             var items = await new CaseService(db).SearchAsync(query);
-            CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.Year, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
+            CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseId, x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.Year, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
             CaseResultText.Text = $"Найдено: {items.Count}";
         }
         catch (Exception ex) { ShowError("Не удалось загрузить судебные дела", ex); }
@@ -165,7 +165,7 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             var items = await new AssignmentService(db).SearchAsync(query);
-            AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.Year, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
+            AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentId, x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.Year, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
             AssignmentResultText.Text = $"Найдено: {items.Count}";
         }
         catch (Exception ex) { ShowError("Не удалось загрузить отдельные поручения", ex); }
@@ -184,6 +184,22 @@ public partial class MainWindow : Window
             MessageBox.Show($"Создано судебное дело {created.CaseNumber}.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError("Не удалось создать судебное дело", ex); }
+    }
+
+    private async void EditCase_Click(object sender, RoutedEventArgs e)
+    {
+        if (CasesGrid.SelectedItem is not CaseRow row) { MessageBox.Show("Сначала выберите дело в списке."); return; }
+        try
+        {
+            await using var db = CreateDb();
+            var item = await db.Cases.SingleAsync(x => x.CaseId == row.CaseId);
+            var dialog = new CaseEntryWindow(_databasePath, item) { Owner = this };
+            if (dialog.ShowDialog() != true) return;
+            await new CaseService(db).UpdateDetailsAsync(item.CaseId, dialog.TitleValue, dialog.CourtName, dialog.ContractStatus, dialog.ServicePrice);
+            await LoadCasesAsync();
+            MessageBox.Show("Изменения сохранены.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось изменить судебное дело", ex); }
     }
 
     private async void AddAssignment_Click(object sender, RoutedEventArgs e)
@@ -215,6 +231,22 @@ public partial class MainWindow : Window
         MessageBox.Show(
             $"Номер поручения: {item.AssignmentNumber}\nКлиент: {item.ClientName}\nСодержание: {item.Title}\nГод регистрации: {item.Year}\nСтоимость услуги: {item.ServicePrice:N0} ₸\nДоговор: {item.ContractStatusText}",
             "Карточка отдельного поручения", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private async void EditAssignment_Click(object sender, RoutedEventArgs e)
+    {
+        if (AssignmentsGrid.SelectedItem is not AssignmentRow row) { MessageBox.Show("Сначала выберите поручение в списке."); return; }
+        try
+        {
+            await using var db = CreateDb();
+            var item = await db.Assignments.SingleAsync(x => x.AssignmentId == row.AssignmentId);
+            var dialog = new AssignmentEntryWindow(_databasePath, item) { Owner = this };
+            if (dialog.ShowDialog() != true) return;
+            await new AssignmentService(db).UpdateDetailsAsync(item.AssignmentId, dialog.TitleValue, dialog.ContractStatus, dialog.ServicePrice);
+            await LoadAssignmentsAsync();
+            MessageBox.Show("Изменения сохранены.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось изменить поручение", ex); }
     }
 
     private async void RefreshCases_Click(object sender, RoutedEventArgs e) => await LoadCasesAsync();
@@ -309,8 +341,8 @@ public partial class MainWindow : Window
 
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
     private sealed record DeadlineRow(long DeadlineId, string Title, string DueDate, string StatusText, string LinkText, string Description);
-    private sealed record CaseRow(string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, long ServicePrice, string ContractStatusText);
-    private sealed record AssignmentRow(string AssignmentNumber, string ClientName, string Title, int Year, long ServicePrice, string ContractStatusText);
+    private sealed record CaseRow(long CaseId, string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, long ServicePrice, string ContractStatusText);
+    private sealed record AssignmentRow(long AssignmentId, string AssignmentNumber, string ClientName, string Title, int Year, long ServicePrice, string ContractStatusText);
 }
 
 internal sealed class ClientEntryWindow : Window
@@ -378,6 +410,7 @@ internal sealed class DeadlineEntryWindow : Window
 internal abstract class WorkEntryWindowBase : Window
 {
     protected readonly string DatabasePath;
+    protected readonly long? ExistingClientId;
     protected readonly ComboBox Clients = new();
     protected readonly TextBox TitleBox = new();
     protected readonly TextBox YearBox = new() { Text = DateTime.Now.Year.ToString() };
@@ -389,8 +422,9 @@ internal abstract class WorkEntryWindowBase : Window
     public long ServicePrice => long.TryParse(PriceBox.Text, out var v) ? v : -1;
     public string ContractStatus => (ContractBox.SelectedValue?.ToString()) ?? "None";
 
-    protected WorkEntryWindowBase(string databasePath, string title)
+    protected WorkEntryWindowBase(string databasePath, string title, long? existingClientId = null)
     {
+        ExistingClientId = existingClientId;
         DatabasePath = databasePath; Title = title; Width = 520; Height = 560; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
         ContractBox.ItemsSource = new[] { new KeyValuePair<string,string>("None", "Без договора"), new("Planned", "Договор планируется"), new("Signed", "Договор заключен") };
@@ -403,6 +437,7 @@ internal abstract class WorkEntryWindowBase : Window
                 Clients.DisplayMemberPath = "FullName"; Clients.SelectedValuePath = "ClientId";
                 Clients.ItemsSource = await db.Clients.AsNoTracking().Where(x => !x.IsArchived).OrderBy(x => x.FullName).ToListAsync();
                 if (Clients.Items.Count > 0) Clients.SelectedIndex = 0;
+                if (ExistingClientId.HasValue) { Clients.SelectedValue = ExistingClientId.Value; Clients.IsEnabled = false; }
             }
             catch (Exception ex) { MessageBox.Show($"Не удалось загрузить список клиентов: {ex.Message}"); }
         };
@@ -417,7 +452,7 @@ internal abstract class WorkEntryWindowBase : Window
             control.Height = 30; if (control is TextBox tb) tb.Padding = new Thickness(7, 4, 7, 4); panel.Children.Add(control);
         }
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
-        var save = new Button { Content = "Создать", Width = 100, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var save = new Button { Content = Title.StartsWith("Редактировать", StringComparison.Ordinal) ? "Сохранить" : "Создать", Width = 100, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         save.Click += (_, _) =>
         {
             if (ClientId <= 0) { MessageBox.Show("Сначала создайте карточку клиента."); return; }
@@ -442,18 +477,31 @@ internal sealed class CaseEntryWindow : WorkEntryWindowBase
     private readonly ComboBox _category = new(); private readonly TextBox _court = new();
     public string CategoryCode => _category.SelectedValue?.ToString() ?? "ГД";
     public string? CourtName => string.IsNullOrWhiteSpace(_court.Text) ? null : _court.Text.Trim();
-    public CaseEntryWindow(string databasePath) : base(databasePath, "Новое судебное дело")
+    public CaseEntryWindow(string databasePath, LegalCase? existing = null) : base(databasePath, existing is null ? "Новое судебное дело" : "Редактировать судебное дело", existing?.ClientId)
     {
+        if (existing is not null)
+        {
+            TitleBox.Text = existing.Title; _court.Text = existing.CourtName ?? "";
+            YearBox.Text = existing.Year.ToString(); PriceBox.Text = existing.ServicePrice.ToString();
+            ContractBox.SelectedValue = existing.ContractStatus;
+        }
         _category.ItemsSource = new[] { new KeyValuePair<string,string>("УД", "Уголовное дело"), new("ГД", "Гражданское дело"), new("АД", "Административное дело"), new("ИС", "Иное судебное дело") };
         _category.DisplayMemberPath = "Value"; _category.SelectedValuePath = "Key"; _category.SelectedIndex = 1;
+        if (existing is not null) { _category.SelectedValue = existing.CategoryCode; _category.IsEnabled = false; YearBox.IsEnabled = false; }
         BuildForm(("Клиент *", Clients), ("Направление *", _category), ("Наименование дела *", TitleBox), ("Суд", _court), ("Год регистрации", YearBox), ("Стоимость услуг, ₸", PriceBox), ("Договор", ContractBox));
     }
 }
 
 internal sealed class AssignmentEntryWindow : WorkEntryWindowBase
 {
-    public AssignmentEntryWindow(string databasePath) : base(databasePath, "Новое отдельное поручение")
+    public AssignmentEntryWindow(string databasePath, Assignment? existing = null) : base(databasePath, existing is null ? "Новое отдельное поручение" : "Редактировать отдельное поручение", existing?.ClientId)
     {
+        if (existing is not null)
+        {
+            TitleBox.Text = existing.Title; YearBox.Text = existing.Year.ToString();
+            PriceBox.Text = existing.ServicePrice.ToString(); ContractBox.SelectedValue = existing.ContractStatus;
+            YearBox.IsEnabled = false;
+        }
         BuildForm(("Клиент *", Clients), ("Содержание поручения *", TitleBox), ("Год регистрации", YearBox), ("Стоимость услуги, ₸", PriceBox), ("Договор", ContractBox));
     }
 }
