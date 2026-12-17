@@ -484,7 +484,7 @@ public partial class MainWindow : Window
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
     private sealed record PaymentRow(long PaymentId, string PaymentDate, string ClientName, long Amount, string ReceivedBy, bool IsReversed)
     {
-        public string AmountTenге => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);
+        public string AmountTenge => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);
         public string ReceiverText => ReceivedBy == "User" ? "Пользователь" : "Партнер";
         public string StatusText => IsReversed ? "Отменен сторно" : "Проведен";
     }
