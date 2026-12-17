@@ -70,4 +70,37 @@ public sealed class IncrementWorkflowTests
         Assert.Equal("User", obligation.FromParty);
         Assert.Equal("Partner", obligation.ToParty);
     }
+    [Fact]
+    public async Task OneReceiptCanBeAllocatedAcrossMultipleMatters()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite(connection).Options;
+        await using var db = new PracticeDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var client = new Client { FullName = "Тестовый клиент", CreatedAt = "2026-01-01", UpdatedAt = "2026-01-01" };
+        db.Clients.Add(client);
+        await db.SaveChangesAsync();
+        var first = new LegalCase { CaseNumber = "2026-ГД-003", Year = 2026, CategoryCode = "ГД", SequenceNo = 3, ClientId = client.ClientId, Title = "Первое дело" };
+        var second = new LegalCase { CaseNumber = "2026-ГД-004", Year = 2026, CategoryCode = "ГД", SequenceNo = 4, ClientId = client.ClientId, Title = "Второе дело" };
+        db.Cases.AddRange(first, second);
+        await db.SaveChangesAsync();
+
+        var service = new FinanceService(db);
+        await service.AddTermsAsync(new FinancialTermsDraft(first.CaseId, null, new DateOnly(2026, 1, 1), "User", 0, 5000));
+        await service.AddTermsAsync(new FinancialTermsDraft(second.CaseId, null, new DateOnly(2026, 1, 1), "User", 0, 5000));
+        var payment = await service.RecordPaymentAsync(new PaymentDraft(client.ClientId, new DateOnly(2026, 1, 2), 20000,
+            "User", null, null, null,
+            [new PaymentAllocationDraft(first.CaseId, null, 12000), new PaymentAllocationDraft(second.CaseId, null, 8000)]));
+
+        var allocations = await db.PaymentAllocations.Where(x => x.PaymentId == payment.PaymentId).OrderBy(x => x.Amount).ToListAsync();
+        Assert.Equal(2, allocations.Count);
+        Assert.Equal(20000L, allocations.Sum(x => x.Amount));
+        var distributions = await db.Distributions.Where(x => allocations.Select(a => a.AllocationId).Contains(x.AllocationId)).ToListAsync();
+        Assert.Equal(2, distributions.Count);
+        Assert.Equal(10000L, distributions.Sum(x => x.UserShare));
+        Assert.Equal(10000L, distributions.Sum(x => x.PartnerShare));
+    }
+
 }
