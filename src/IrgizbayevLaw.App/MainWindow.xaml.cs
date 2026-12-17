@@ -102,7 +102,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("Не удалось изменить клиента", ex); }
     }
 
-    private async Task LoadDeadlinesAsync()
+    private async Task LoadDeadlinesAsync(string query = "")
     {
         try
         {
@@ -116,9 +116,12 @@ public partial class MainWindow : Window
             var clients = await db.Clients.Where(x => clientIds.Contains(x.ClientId)).ToDictionaryAsync(x => x.ClientId, x => x.FullName);
             var cases = await db.Cases.Where(x => caseIds.Contains(x.CaseId)).ToDictionaryAsync(x => x.CaseId, x => x.CaseNumber);
             var assignments = await db.Assignments.Where(x => assignmentIds.Contains(x.AssignmentId)).ToDictionaryAsync(x => x.AssignmentId, x => x.AssignmentNumber);
-            DeadlinesGrid.ItemsSource = items.Select(x => new DeadlineRow(x.DeadlineId, x.Title, x.DueDate, StatusName(x.Status),
+            var rows = items.Select(x => new DeadlineRow(x.DeadlineId, x.Title, x.DueDate, StatusName(x.Status),
                 LinkName(x.Links.FirstOrDefault(), clients, cases, assignments), x.Description ?? "")).ToList();
-            DeadlineResultText.Text = $"Открытых сроков: {items.Count}";
+            var term = query?.Trim();
+            if (!string.IsNullOrEmpty(term)) rows = rows.Where(x => x.Title.Contains(term, StringComparison.OrdinalIgnoreCase) || x.LinkText.Contains(term, StringComparison.OrdinalIgnoreCase) || x.DueDate.Contains(term, StringComparison.OrdinalIgnoreCase) || x.Description.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+            DeadlinesGrid.ItemsSource = rows;
+            DeadlineResultText.Text = $"Открытых сроков: {rows.Count}";
         }
         catch (Exception ex) { ShowError("Не удалось загрузить сроки", ex); }
     }
@@ -162,6 +165,7 @@ public partial class MainWindow : Window
         else if (CasesPage.Visibility == Visibility.Visible) await LoadCasesAsync(GlobalSearchBox.Text);
         else if (AssignmentsPage.Visibility == Visibility.Visible) await LoadAssignmentsAsync(GlobalSearchBox.Text);
         else if (DocumentsPage.Visibility == Visibility.Visible) await LoadDocumentsAsync(GlobalSearchBox.Text);
+        else if (DeadlinesPage.Visibility == Visibility.Visible) await LoadDeadlinesAsync(GlobalSearchBox.Text);
         else if (FinancePage.Visibility == Visibility.Visible) await LoadFinanceAsync(GlobalSearchBox.Text);
         else if (ContractsPage.Visibility == Visibility.Visible) await LoadContractsAsync(GlobalSearchBox.Text);
     }
@@ -658,7 +662,7 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             var createdId = await new DeadlineService(db).CreateAsync(new DeadlineCreateRequest(dialog.TitleValue, dialog.Description,
-                null, DateOnly.FromDateTime(dialog.DueDate), new DeadlineLinkInput(ClientId: dialog.ClientId), ReminderDaysBefore: reminderDays));
+                null, DateOnly.FromDateTime(dialog.DueDate), dialog.Link, ReminderDaysBefore: reminderDays));
             await LogActionAsync("Создан", "Срок", createdId, dialog.TitleValue);
             await LoadDeadlinesAsync(); await RefreshDashboardAsync();
         }
@@ -782,11 +786,13 @@ internal sealed class DeadlineEntryWindow : Window
 {
     private readonly string _databasePath;
     private readonly TextBox _title = new(); private readonly TextBox _description = new(); private readonly DatePicker _date = new() { SelectedDate = DateTime.Today.AddDays(7) };
-    private readonly ComboBox _clients = new();
+    private readonly ComboBox _target = new();
     private readonly int[] _reminderDays;
     public string TitleValue => _title.Text.Trim(); public string? Description => string.IsNullOrWhiteSpace(_description.Text) ? null : _description.Text.Trim();
     public DateTime DueDate => _date.SelectedDate ?? DateTime.Today;
-    public long ClientId => (long)(_clients.SelectedValue ?? 0L);
+    private DeadlineTargetOption? SelectedTarget => _target.SelectedItem as DeadlineTargetOption;
+    public bool HasLink => SelectedTarget is not null;
+    public DeadlineLinkInput Link => SelectedTarget is { } target ? new DeadlineLinkInput(target.ClientId, target.CaseId, target.AssignmentId) : new DeadlineLinkInput();
 
     public DeadlineEntryWindow(string databasePath, int[] reminderDays)
     {
@@ -797,20 +803,23 @@ internal sealed class DeadlineEntryWindow : Window
         AddField(panel, "Название срока *", _title); AddField(panel, "Описание", _description);
         panel.Children.Add(new TextBlock { Text = "Конечная дата *", Margin = new Thickness(0, 8, 0, 4) }); panel.Children.Add(_date);
         panel.Children.Add(new TextBlock { Text = "Напоминания за: " + string.Join(", ", _reminderDays) + " дн. до срока (0 — в день срока)", Margin = new Thickness(0, 8, 0, 4), Foreground = System.Windows.Media.Brushes.DimGray });
-        panel.Children.Add(new TextBlock { Text = "Связанный клиент *", Margin = new Thickness(0, 8, 0, 4) }); _clients.DisplayMemberPath = "FullName"; _clients.SelectedValuePath = "ClientId"; panel.Children.Add(_clients);
+        panel.Children.Add(new TextBlock { Text = "Связать с клиентом, делом или поручением *", Margin = new Thickness(0, 8, 0, 4) }); _target.DisplayMemberPath = "Label"; panel.Children.Add(_target);
         Loaded += async (_, _) =>
         {
             try
             {
                 await using var db = new PracticeDbContext(new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite($"Data Source={_databasePath};Foreign Keys=True").Options);
-                _clients.ItemsSource = await db.Clients.AsNoTracking().Where(x => !x.IsArchived).OrderBy(x => x.FullName).ToListAsync();
-                if (_clients.Items.Count > 0) _clients.SelectedIndex = 0;
+                var options = new List<DeadlineTargetOption>();
+                options.AddRange(await db.Clients.AsNoTracking().Where(x => !x.IsArchived).OrderBy(x => x.FullName).Select(x => new DeadlineTargetOption(x.ClientId, null, null, "Клиент: " + x.FullName)).ToListAsync());
+                options.AddRange(await db.Cases.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new DeadlineTargetOption(null, x.CaseId, null, "Дело: " + x.CaseNumber + " — " + x.Title + " (" + x.Client!.FullName + ")")).ToListAsync());
+                options.AddRange(await db.Assignments.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new DeadlineTargetOption(null, null, x.AssignmentId, "Поручение: " + x.AssignmentNumber + " — " + x.Title + " (" + x.Client!.FullName + ")")).ToListAsync());
+                _target.ItemsSource = options; if (options.Count > 0) _target.SelectedIndex = 0;
             }
             catch (Exception ex) { MessageBox.Show($"Не удалось загрузить список клиентов.\n\n{ex.Message}"); }
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
         var save = new Button { Content = "Сохранить", Width = 100, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-        save.Click += (_, _) => { if (TitleValue.Length == 0 || ClientId == 0) { MessageBox.Show("Укажите название и клиента."); return; } DialogResult = true; };
+        save.Click += (_, _) => { if (TitleValue.Length == 0 || !HasLink) { MessageBox.Show("Укажите название срока и связь с клиентом, делом или поручением."); return; } DialogResult = true; };
         buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true }); panel.Children.Add(buttons); Content = panel;
     }
     private static void AddField(Panel panel, string label, TextBox box)
@@ -943,7 +952,7 @@ internal sealed class RescheduleDeadlineWindow : Window
 }
 
 
-internal sealed record DocumentTargetOption(long? ClientId, long? CaseId, long? AssignmentId, string Label);
+internal sealed record DeadlineTargetOption(long? ClientId, long? CaseId, long? AssignmentId, string Label);\n\ninternal sealed record DocumentTargetOption(long? ClientId, long? CaseId, long? AssignmentId, string Label);
 
 internal sealed class DocumentEntryWindow : Window
 {
