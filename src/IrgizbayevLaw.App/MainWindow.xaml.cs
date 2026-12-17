@@ -633,7 +633,7 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             var items = await new CaseService(db).SearchAsync(query);
-            CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseId, x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.Year, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
+            CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseId, x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.Year, (x.ServicePrice / 100m).ToString("N2", CultureInfo.CurrentCulture), ContractStatusName(x.ContractStatus))).ToList();
             CaseResultText.Text = $"Найдено: {items.Count}";
         }
         catch (Exception ex) { ShowError("Не удалось загрузить судебные дела", ex); }
@@ -645,7 +645,7 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             var items = await new AssignmentService(db).SearchAsync(query);
-            AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentId, x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.Year, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
+            AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentId, x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.Year, (x.ServicePrice / 100m).ToString("N2", CultureInfo.CurrentCulture), ContractStatusName(x.ContractStatus))).ToList();
             AssignmentResultText.Text = $"Найдено: {items.Count}";
         }
         catch (Exception ex) { ShowError("Не удалось загрузить отдельные поручения", ex); }
@@ -845,8 +845,8 @@ public partial class MainWindow : Window
     }
     private sealed record DocumentRow(long DocumentId, string FileName, string LinkedTo, long FileSize, string Sha256, string RelativePath);
     private sealed record DeadlineRow(long DeadlineId, string Title, string DueDate, string StatusText, string LinkText, string Description);
-    private sealed record CaseRow(long CaseId, string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, long ServicePrice, string ContractStatusText);
-    private sealed record AssignmentRow(long AssignmentId, string AssignmentNumber, string ClientName, string Title, int Year, long ServicePrice, string ContractStatusText);
+    private sealed record CaseRow(long CaseId, string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, string ServicePrice, string ContractStatusText);
+    private sealed record AssignmentRow(long AssignmentId, string AssignmentNumber, string ClientName, string Title, int Year, string ServicePrice, string ContractStatusText);
 }
 
 internal sealed class ClientEntryWindow : Window
@@ -931,7 +931,7 @@ internal abstract class WorkEntryWindowBase : Window
     public long ClientId => (long)(Clients.SelectedValue ?? 0L);
     public string TitleValue => TitleBox.Text.Trim();
     public int? YearValue => int.TryParse(YearBox.Text, out var y) ? y : null;
-    public long ServicePrice => long.TryParse(PriceBox.Text, out var v) ? v : -1;
+    public long ServicePrice => string.IsNullOrWhiteSpace(PriceBox.Text) ? 0 : FinanceInput.TryTenge(PriceBox.Text, out var v) ? v : -1;
     public string ContractStatus => (ContractBox.SelectedValue?.ToString()) ?? "None";
 
     protected WorkEntryWindowBase(string databasePath, string title, long? existingClientId = null)
@@ -994,7 +994,7 @@ internal sealed class CaseEntryWindow : WorkEntryWindowBase
         if (existing is not null)
         {
             TitleBox.Text = existing.Title; _court.Text = existing.CourtName ?? "";
-            YearBox.Text = existing.Year.ToString(); PriceBox.Text = existing.ServicePrice.ToString();
+            YearBox.Text = existing.Year.ToString(); PriceBox.Text = (existing.ServicePrice / 100m).ToString("N2", CultureInfo.CurrentCulture);
             ContractBox.SelectedValue = existing.ContractStatus;
         }
         _category.ItemsSource = new[] { new KeyValuePair<string,string>("УД", "Уголовное дело"), new("ГД", "Гражданское дело"), new("АД", "Административное дело"), new("ИС", "Иное судебное дело") };
