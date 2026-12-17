@@ -409,7 +409,7 @@ public partial class MainWindow : Window
             var deadlines = await db.Deadlines.AsNoTracking().OrderBy(x => x.DueDate).ToListAsync();
             foreach (var x in deadlines) lines.Add(string.Join(";", "Сроки", Cell(x.DueDate), "", "", Cell(x.Title), Cell(StatusName(x.Status)), ""));
 
-            var documents = await CreateDocumentService().SearchAsync();
+            var documents = await CreateDocumentService().SearchAsync(take: 5000);
             foreach (var x in documents)
                 lines.Add(string.Join(";", "Документы", Cell(x.CreatedAt), "", Cell(x.LinkedTo), Cell(x.OriginalFileName), Cell($"{x.FileSize:N0} байт; SHA-256 {x.Sha256}"), ""));
 
