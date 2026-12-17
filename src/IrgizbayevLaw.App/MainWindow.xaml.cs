@@ -830,7 +830,14 @@ public partial class MainWindow : Window
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
     private sealed record AuditRow(string EventDate, string ActionType, string ObjectType, string Description);
     private sealed record ContractRow(string ContractNumber, string ContractDate, string ClientName, string SignedBy, string Amount, string StatusText);
-    private sealed record TransferRow(long TransferId, string TransferDate, string FromParty, string ToParty, long Amount, bool IsReversed)\n    {\n        public string FromPartyText => FromParty == "User" ? "Пользователь" : "Партнер";\n        public string ToPartyText => ToParty == "User" ? "Пользователь" : "Партнер";\n        public string AmountTenge => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);\n        public string StatusText => IsReversed ? "Отменена сторно" : "Проведена";\n    }\n    private sealed record PaymentRow(long PaymentId, string PaymentDate, string ClientName, long Amount, string ReceivedBy, bool IsReversed)
+    private sealed record TransferRow(long TransferId, string TransferDate, string FromParty, string ToParty, long Amount, bool IsReversed)
+    {
+        public string FromPartyText => FromParty == "User" ? "Пользователь" : "Партнер";
+        public string ToPartyText => ToParty == "User" ? "Пользователь" : "Партнер";
+        public string AmountTenge => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);
+        public string StatusText => IsReversed ? "Отменена сторно" : "Проведена";
+    }
+        private sealed record PaymentRow(long PaymentId, string PaymentDate, string ClientName, long Amount, string ReceivedBy, bool IsReversed)
     {
         public string AmountTenge => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);
         public string ReceiverText => ReceivedBy == "User" ? "Пользователь" : "Партнер";
