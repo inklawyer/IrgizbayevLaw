@@ -13,6 +13,7 @@ public sealed record PaymentDraft(long ClientId, DateOnly PaymentDate, long Amou
 public sealed record TransferAllocationDraft(long DistributionId, long Amount);
 public sealed record TransferDraft(DateOnly TransferDate, string FromParty, string ToParty,
     long Amount, string? Notes, IReadOnlyCollection<TransferAllocationDraft> Allocations);
+public sealed record PartnerObligationOption(long DistributionId, string FromParty, string ToParty, long Outstanding, string ClientName, string MatterLabel);
 public sealed record PartnerBalance(long UserOwesPartner, long PartnerOwesUser)
 {
     public long Difference => UserOwesPartner - PartnerOwesUser;
@@ -199,6 +200,32 @@ public sealed class FinanceService(PracticeDbContext db)
             ReversalDate = reversalDate.ToString("yyyy-MM-dd"), Reason = reason.Trim(), CreatedAt = DateTimeOffset.UtcNow.ToString("O") });
         await db.SaveChangesAsync(cancellationToken);
         await tx.CommitAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<PartnerObligationOption>> GetOpenObligationsAsync(CancellationToken cancellationToken = default)
+    {
+        var balances = await GetDistributionBalancesAsync(cancellationToken);
+        var rows = await (from d in db.Distributions.AsNoTracking()
+                          join a in db.PaymentAllocations.AsNoTracking() on d.AllocationId equals a.AllocationId
+                          join p in db.Payments.AsNoTracking() on a.PaymentId equals p.PaymentId
+                          join c in db.Clients.AsNoTracking() on p.ClientId equals c.ClientId
+                          select new { d.DistributionId, c.FullName, a.CaseId, a.AssignmentId })
+            .ToListAsync(cancellationToken);
+        var caseIds = rows.Where(x => x.CaseId.HasValue).Select(x => x.CaseId!.Value).Distinct().ToArray();
+        var assignmentIds = rows.Where(x => x.AssignmentId.HasValue).Select(x => x.AssignmentId!.Value).Distinct().ToArray();
+        var cases = await db.Cases.AsNoTracking().Where(x => caseIds.Contains(x.CaseId))
+            .ToDictionaryAsync(x => x.CaseId, x => x.CaseNumber, cancellationToken);
+        var assignments = await db.Assignments.AsNoTracking().Where(x => assignmentIds.Contains(x.AssignmentId))
+            .ToDictionaryAsync(x => x.AssignmentId, x => x.AssignmentNumber, cancellationToken);
+        return rows.Where(x => balances.TryGetValue(x.DistributionId, out var balance) && balance.Outstanding > 0)
+            .Select(x =>
+            {
+                var balance = balances[x.DistributionId];
+                var matter = x.CaseId is long caseId && cases.TryGetValue(caseId, out var caseNumber) ? "Дело " + caseNumber :
+                    x.AssignmentId is long assignmentId && assignments.TryGetValue(assignmentId, out var assignmentNumber) ? "Поручение " + assignmentNumber : "Связь отсутствует";
+                return new PartnerObligationOption(x.DistributionId, balance.FromParty, balance.ToParty,
+                    balance.Outstanding, x.FullName, matter);
+            }).ToList();
     }
 
     public async Task<PartnerBalance> GetPartnerBalanceAsync(CancellationToken cancellationToken = default)
