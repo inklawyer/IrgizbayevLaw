@@ -390,18 +390,87 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var lines = new List<string> { "Раздел;Дата;Номер;Клиент;Название;Статус;Сумма, ₸" };
+            var lines = new List<string> { "Раздел;Дата;Номер;Клиент;Название;Статус и расчет;Сумма, ₸" };
             static string Cell(string? value) => "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
+            static string Money(long tiyn) => (tiyn / 100m).ToString("N2", CultureInfo.CurrentCulture);
+
             var clients = await db.Clients.AsNoTracking().Where(x => !x.IsArchived).OrderBy(x => x.FullName).ToListAsync();
+            var clientsById = clients.ToDictionary(x => x.ClientId);
             foreach (var x in clients) lines.Add(string.Join(";", "Клиенты", "", "", Cell(x.FullName), "", "Активен", ""));
+
             var cases = await db.Cases.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderBy(x => x.CaseNumber).ToListAsync();
-            foreach (var x in cases) lines.Add(string.Join(";", "Судебные дела", x.Year, Cell(x.CaseNumber), Cell(x.Client?.FullName), Cell(x.Title), Cell(x.CourtName), (x.ServicePrice / 100m).ToString("N2", CultureInfo.CurrentCulture)));
+            var casesById = cases.ToDictionary(x => x.CaseId);
+            foreach (var x in cases) lines.Add(string.Join(";", "Судебные дела", x.Year, Cell(x.CaseNumber), Cell(x.Client?.FullName), Cell(x.Title), Cell(x.CourtName), Money(x.ServicePrice)));
+
             var assignments = await db.Assignments.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderBy(x => x.AssignmentNumber).ToListAsync();
-            foreach (var x in assignments) lines.Add(string.Join(";", "Отдельные поручения", x.Year, Cell(x.AssignmentNumber), Cell(x.Client?.FullName), Cell(x.Title), Cell(ContractStatusName(x.ContractStatus)), (x.ServicePrice / 100m).ToString("N2", CultureInfo.CurrentCulture)));
+            var assignmentsById = assignments.ToDictionary(x => x.AssignmentId);
+            foreach (var x in assignments) lines.Add(string.Join(";", "Отдельные поручения", x.Year, Cell(x.AssignmentNumber), Cell(x.Client?.FullName), Cell(x.Title), Cell(ContractStatusName(x.ContractStatus)), Money(x.ServicePrice)));
+
             var deadlines = await db.Deadlines.AsNoTracking().OrderBy(x => x.DueDate).ToListAsync();
             foreach (var x in deadlines) lines.Add(string.Join(";", "Сроки", Cell(x.DueDate), "", "", Cell(x.Title), Cell(StatusName(x.Status)), ""));
-            var payments = await (from p in db.Payments.AsNoTracking() join c in db.Clients.AsNoTracking() on p.ClientId equals c.ClientId orderby p.PaymentDate select new { p.PaymentDate, c.FullName, p.Amount, p.ReceivedBy }).ToListAsync();
-            foreach (var x in payments) lines.Add(string.Join(";", "Платежи", Cell(x.PaymentDate), "", Cell(x.FullName), "", x.ReceivedBy == "User" ? "Пользователю" : "Партнеру", (x.Amount / 100m).ToString("N2", CultureInfo.CurrentCulture)));
+
+            var documents = await CreateDocumentService().SearchAsync();
+            foreach (var x in documents)
+                lines.Add(string.Join(";", "Документы", Cell(x.CreatedAt), "", Cell(x.LinkedTo), Cell(x.OriginalFileName), Cell($"{x.FileSize:N0} байт; SHA-256 {x.Sha256}"), ""));
+
+            var payments = await db.Payments.AsNoTracking().OrderBy(x => x.PaymentDate).ThenBy(x => x.PaymentId).ToListAsync();
+            var paymentsById = payments.ToDictionary(x => x.PaymentId);
+            foreach (var x in payments)
+            {
+                var clientName = clientsById.TryGetValue(x.ClientId, out var client) ? client.FullName : "";
+                var reversed = await db.PaymentReversals.AsNoTracking().AnyAsync(r => r.PaymentId == x.PaymentId);
+                lines.Add(string.Join(";", "Поступления", Cell(x.PaymentDate), Cell(x.ReferenceNumber), Cell(clientName), "", Cell(reversed ? "Сторнировано; исходная запись сохранена" : x.ReceivedBy == "User" ? "Пользователю" : "Партнеру"), Money(x.Amount)));
+            }
+
+            var allocations = await db.PaymentAllocations.AsNoTracking().Include(x => x.Distribution).OrderBy(x => x.AllocationId).ToListAsync();
+            var allocationsByPayment = allocations.GroupBy(x => x.PaymentId).ToDictionary(g => g.Key, g => g.ToList());
+            foreach (var allocation in allocations.Where(x => x.Distribution is not null))
+            {
+                if (!paymentsById.TryGetValue(allocation.PaymentId, out var payment)) continue;
+                var distribution = allocation.Distribution!;
+                var matter = allocation.CaseId is long caseId && casesById.TryGetValue(caseId, out var legalCase)
+                    ? legalCase.CaseNumber
+                    : allocation.AssignmentId is long assignmentId && assignmentsById.TryGetValue(assignmentId, out var assignment)
+                        ? assignment.AssignmentNumber : "Связь не найдена";
+                var clientName = clientsById.TryGetValue(payment.ClientId, out var client) ? client.FullName : "";
+                var calculation = $"Налог пользователя: {Money(distribution.UserTaxAmount)}; доля пользователя: {Money(distribution.UserShare)}; доля партнера: {Money(distribution.PartnerShare)}";
+                lines.Add(string.Join(";", "Распределение поступления", Cell(payment.PaymentDate), Cell(matter), Cell(clientName), Cell(distribution.ContractPartySnapshot), Cell(calculation), Money(distribution.GrossAmount)));
+            }
+
+            var paymentReversals = await db.PaymentReversals.AsNoTracking().OrderBy(x => x.ReversalDate).ToListAsync();
+            foreach (var reversal in paymentReversals)
+            {
+                if (!paymentsById.TryGetValue(reversal.PaymentId, out var payment)) continue;
+                var clientName = clientsById.TryGetValue(payment.ClientId, out var client) ? client.FullName : "";
+                lines.Add(string.Join(";", "Сторно поступления", Cell(reversal.ReversalDate), Cell(payment.ReferenceNumber), Cell(clientName), "", Cell(reversal.Reason), "-" + Money(payment.Amount)));
+                if (!allocationsByPayment.TryGetValue(payment.PaymentId, out var paymentAllocations)) continue;
+                foreach (var allocation in paymentAllocations.Where(x => x.Distribution is not null))
+                {
+                    var distribution = allocation.Distribution!;
+                    var matter = allocation.CaseId is long caseId && casesById.TryGetValue(caseId, out var legalCase)
+                        ? legalCase.CaseNumber
+                        : allocation.AssignmentId is long assignmentId && assignmentsById.TryGetValue(assignmentId, out var assignment)
+                            ? assignment.AssignmentNumber : "Связь не найдена";
+                    var calculation = $"Налог пользователя: -{Money(distribution.UserTaxAmount)}; доля пользователя: -{Money(distribution.UserShare)}; доля партнера: -{Money(distribution.PartnerShare)}";
+                    lines.Add(string.Join(";", "Сторно распределения", Cell(reversal.ReversalDate), Cell(matter), Cell(clientName), "", Cell(calculation), "-" + Money(distribution.GrossAmount)));
+                }
+            }
+
+            var transfers = await db.Transfers.AsNoTracking().OrderBy(x => x.TransferDate).ThenBy(x => x.TransferId).ToListAsync();
+            var transferReversals = await db.TransferReversals.AsNoTracking().ToDictionaryAsync(x => x.TransferId);
+            foreach (var x in transfers)
+            {
+                lines.Add(string.Join(";", "Фактическая передача", Cell(x.TransferDate), Cell(x.TransferId.ToString()), "", "",
+                    Cell($"{x.FromParty} → {x.ToParty}" + (x.Notes is null ? "" : "; " + x.Notes)), Money(x.Amount)));
+                if (transferReversals.TryGetValue(x.TransferId, out var reversal))
+                    lines.Add(string.Join(";", "Сторно передачи", Cell(reversal.ReversalDate), Cell(x.TransferId.ToString()), "", "", Cell(reversal.Reason), "-" + Money(x.Amount)));
+            }
+
+            var obligations = await new FinanceService(db).GetOpenObligationsAsync();
+            foreach (var x in obligations)
+                lines.Add(string.Join(";", "Непогашенное обязательство", "", Cell(x.MatterLabel), Cell(x.ClientName), "",
+                    Cell(x.FromParty == "User" ? "Пользователь должен партнеру" : "Партнер должен пользователю"), Money(x.Outstanding)));
+
             await File.WriteAllLinesAsync(picker.FileName, lines, new System.Text.UTF8Encoding(true));
             MessageBox.Show($"Отчет сохранен: {picker.FileName}", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
