@@ -70,6 +70,24 @@ public partial class MainWindow : Window
             "Карточка клиента", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
+    private async void EditClient_Click(object sender, RoutedEventArgs e)
+    {
+        if (ClientsGrid.SelectedItem is not ClientRow row) { MessageBox.Show("Сначала выберите клиента в списке."); return; }
+        try
+        {
+            await using var db = CreateDb();
+            var service = new ClientService(db);
+            var client = await service.GetAsync(row.ClientId);
+            var dialog = new ClientEntryWindow(client) { Owner = this };
+            if (dialog.ShowDialog() != true) return;
+            var contacts = client.Contacts.Select(c => new ClientContactDraft(c.ContactType, c.ContactValue, c.IsPrimary)).ToArray();
+            await service.UpdateAsync(client.ClientId, new ClientDraft(dialog.FullName, dialog.Iin, dialog.BirthDate, dialog.Address, client.Notes, contacts));
+            await LoadClientsAsync(); await RefreshDashboardAsync();
+            MessageBox.Show("Изменения сохранены.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось изменить клиента", ex); }
+    }
+
     private async Task LoadDeadlinesAsync()
     {
         try
@@ -352,14 +370,15 @@ internal sealed class ClientEntryWindow : Window
     public string FullName => _name.Text.Trim(); public string? Iin => EmptyToNull(_iin.Text);
     public string? BirthDate => EmptyToNull(_birth.Text); public string? Address => EmptyToNull(_address.Text);
 
-    public ClientEntryWindow()
+    public ClientEntryWindow(Client? existing = null)
     {
-        Title = "Новый клиент"; Width = 460; Height = 360; ResizeMode = ResizeMode.NoResize;
+        Title = existing is null ? "Новый клиент" : "Редактировать клиента"; Width = 460; Height = 360; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
         var panel = new StackPanel { Margin = new Thickness(22) };
+        if (existing is not null) { _name.Text = existing.FullName; _iin.Text = existing.Iin ?? ""; _birth.Text = existing.BirthDate ?? ""; _address.Text = existing.Address ?? ""; }
         AddField(panel, "ФИО *", _name); AddField(panel, "ИИН", _iin); AddField(panel, "Дата рождения (ГГГГ-ММ-ДД)", _birth); AddField(panel, "Адрес", _address);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
-        var save = new Button { Content = "Сохранить", Width = 100, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var save = new Button { Content = existing is null ? "Сохранить" : "Сохранить изменения", Width = 150, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         save.Click += (_, _) => { if (FullName.Length == 0) { MessageBox.Show("Укажите ФИО клиента."); return; } DialogResult = true; };
         var cancel = new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true };
         buttons.Children.Add(save); buttons.Children.Add(cancel); panel.Children.Add(buttons); Content = panel;
