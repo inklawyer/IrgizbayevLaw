@@ -409,7 +409,7 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var term = var term = await new FinanceService(db).AddTermsAsync(new FinancialTermsDraft(
+            var term = await new FinanceService(db).AddTermsAsync(new FinancialTermsDraft(
                 dialog.SelectedMatter.CaseId, dialog.SelectedMatter.AssignmentId, dialog.ValidFrom,
                 dialog.ContractParty, dialog.TaxRateBps, dialog.UserShareBps));
             await LogActionAsync("Изменены условия", "Финансы", term.FinancialTermsId, term.ValidFrom);
