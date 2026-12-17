@@ -414,6 +414,61 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("Не удалось сохранить финансовые условия", ex); }
     }
 
+    private async void RecordTransfer_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new TransferEntryWindow(_databasePath) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedObligation is null) return;
+        try
+        {
+            await using var db = CreateDb();
+            var transfer = await new FinanceService(db).RecordTransferAsync(new TransferDraft(dialog.TransferDate,
+                dialog.SelectedObligation.FromParty, dialog.SelectedObligation.ToParty, dialog.AmountTiyn, dialog.Notes,
+                [new TransferAllocationDraft(dialog.SelectedObligation.DistributionId, dialog.AmountTiyn)]));
+            await LogActionAsync("Фактическая передача", "Партнерские расчеты", transfer.TransferId,
+                $"{(transfer.Amount / 100m):N2} ₸");
+            await LoadFinanceAsync();
+            MessageBox.Show("Фактическая передача зарегистрирована.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось зарегистрировать передачу", ex); }
+    }
+
+    private async void ReversePayment_Click(object sender, RoutedEventArgs e)
+    {
+        if (PaymentsGrid.SelectedItem is not PaymentRow item) { MessageBox.Show("Сначала выберите поступление."); return; }
+        if (item.IsReversed) { MessageBox.Show("Это поступление уже отменено."); return; }
+        var dialog = new PaymentReversalEntryWindow { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            await using var db = CreateDb();
+            await new FinanceService(db).ReversePaymentAsync(item.PaymentId, dialog.ReversalDate, dialog.Reason);
+            await LogActionAsync("Сторно", "Поступление", item.PaymentId, dialog.Reason);
+            await LoadFinanceAsync();
+            MessageBox.Show("Сторно записано отдельно; первоначальное поступление сохранено в истории.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось выполнить сторно поступления", ex); }
+    }
+
+    private async void PaymentDetails_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (PaymentsGrid.SelectedItem is not PaymentRow item) return;
+        try
+        {
+            await using var db = CreateDb();
+            var payment = await db.Payments.AsNoTracking().Include(x => x.Allocations).ThenInclude(x => x.Distribution)
+                .SingleAsync(x => x.PaymentId == item.PaymentId);
+            var allocations = string.Join("\n", payment.Allocations.Select(a =>
+            {
+                var d = a.Distribution;
+                var matter = a.CaseId.HasValue ? "Дело ID " + a.CaseId : "Поручение ID " + a.AssignmentId;
+                return $"{matter}: {a.Amount / 100m:N2} ₸; удержание {((d?.DeductionAmount ?? 0) / 100m):N2}; доля пользователя {((d?.UserShare ?? 0) / 100m):N2}; доля партнера {((d?.PartnerShare ?? 0) / 100m):N2}";
+            }));
+            MessageBox.Show($"Дата: {payment.PaymentDate}\nКлиент: {item.ClientName}\nСумма: {payment.Amount / 100m:N2} ₸\nПолучатель: {item.ReceiverText}\nСостояние: {item.StatusText}\n\nРаспределение:\n{allocations}",
+                "Карточка поступления", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось открыть поступление", ex); }
+    }
+
     private async void AddPayment_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new PaymentEntryWindow(_databasePath) { Owner = this };
@@ -1244,5 +1299,78 @@ internal sealed class DocumentRegistrationEntryWindow : Window
         panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 4), Foreground = System.Windows.Media.Brushes.DimGray });
         if (control is TextBox tb) { tb.Height = 30; tb.Padding = new Thickness(7, 4, 7, 4); }
         panel.Children.Add(control);
+    }
+}
+
+
+internal sealed record TransferEntryOption(long DistributionId, string FromParty, string ToParty,
+    long Outstanding, string ClientName, string MatterLabel)
+{
+    public string Label => $"{MatterLabel} — {ClientName}; осталось {Outstanding / 100m:N2} ₸; {(FromParty == "User" ? "пользователь передает партнеру" : "партнер передает пользователю")}";
+}
+
+internal sealed class TransferEntryWindow : Window
+{
+    private readonly string _databasePath;
+    private readonly ComboBox _obligation = new();
+    private readonly DatePicker _date = new() { SelectedDate = DateTime.Today };
+    private readonly TextBox _amount = new(), _notes = new();
+    public TransferEntryOption? SelectedObligation => _obligation.SelectedItem as TransferEntryOption;
+    public DateOnly TransferDate => DateOnly.FromDateTime(_date.SelectedDate ?? DateTime.Today);
+    public long AmountTiyn => FinanceInput.TryTenge(_amount.Text, out var value) ? value : 0;
+    public string? Notes => string.IsNullOrWhiteSpace(_notes.Text) ? null : _notes.Text.Trim();
+
+    public TransferEntryWindow(string databasePath)
+    {
+        _databasePath = databasePath; Title = "Фактическая передача между партнерами"; Width = 560; Height = 360;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        Add(panel, "Непогашенное обязательство *", _obligation); _obligation.DisplayMemberPath = "Label";
+        Add(panel, "Дата передачи *", _date); Add(panel, "Сумма передачи, ₸ *", _amount); Add(panel, "Примечание", _notes);
+        Loaded += async (_, _) =>
+        {
+            try
+            {
+                await using var db = new PracticeDbContext(new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite($"Data Source={_databasePath};Foreign Keys=True").Options);
+                var options = (await new FinanceService(db).GetOpenObligationsAsync()).Select(x =>
+                    new TransferEntryOption(x.DistributionId, x.FromParty, x.ToParty, x.Outstanding, x.ClientName, x.MatterLabel)).ToList();
+                _obligation.ItemsSource = options; if (options.Count > 0) _obligation.SelectedIndex = 0;
+                if (options.Count == 0) MessageBox.Show("Сейчас нет непогашенных обязательств для фактической передачи.");
+            }
+            catch (Exception ex) { MessageBox.Show($"Не удалось загрузить обязательства.\n\n{ex.Message}"); }
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var save = new Button { Content = "Сохранить передачу", Width = 160, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) => { if (SelectedObligation is null || AmountTiyn <= 0 || AmountTiyn > SelectedObligation.Outstanding) { MessageBox.Show("Выберите обязательство и укажите сумму в пределах остатка."); return; } DialogResult = true; };
+        buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true }); panel.Children.Add(buttons); Content = panel;
+    }
+
+    private static void Add(Panel panel, string label, FrameworkElement control)
+    {
+        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 4), Foreground = System.Windows.Media.Brushes.DimGray });
+        if (control is TextBox tb) { tb.Height = 30; tb.Padding = new Thickness(7, 4, 7, 4); }
+        panel.Children.Add(control);
+    }
+}
+
+internal sealed class PaymentReversalEntryWindow : Window
+{
+    private readonly DatePicker _date = new() { SelectedDate = DateTime.Today };
+    private readonly TextBox _reason = new();
+    public DateOnly ReversalDate => DateOnly.FromDateTime(_date.SelectedDate ?? DateTime.Today);
+    public string Reason => _reason.Text.Trim();
+
+    public PaymentReversalEntryWindow()
+    {
+        Title = "Сторно поступления"; Width = 440; Height = 250; ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(new TextBlock { Text = "Дата сторно *", Margin = new Thickness(0, 0, 0, 5) }); panel.Children.Add(_date);
+        panel.Children.Add(new TextBlock { Text = "Причина *", Margin = new Thickness(0, 12, 0, 5) }); _reason.Height = 32; panel.Children.Add(_reason);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+        var save = new Button { Content = "Записать сторно", Width = 130, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) => { if (Reason.Length == 0) { MessageBox.Show("Укажите причину сторно."); return; } DialogResult = true; };
+        buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true });
+        panel.Children.Add(buttons); Content = panel;
     }
 }
