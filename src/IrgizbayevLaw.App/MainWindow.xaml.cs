@@ -145,7 +145,7 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             var items = await new CaseService(db).SearchAsync(query);
-            CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.ServicePrice)).ToList();
+            CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.Year, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
             CaseResultText.Text = $"Найдено: {items.Count}";
         }
         catch (Exception ex) { ShowError("Не удалось загрузить судебные дела", ex); }
@@ -157,7 +157,7 @@ public partial class MainWindow : Window
         {
             await using var db = CreateDb();
             var items = await new AssignmentService(db).SearchAsync(query);
-            AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
+            AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.Year, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
             AssignmentResultText.Text = $"Найдено: {items.Count}";
         }
         catch (Exception ex) { ShowError("Не удалось загрузить отдельные поручения", ex); }
@@ -191,6 +191,22 @@ public partial class MainWindow : Window
             MessageBox.Show($"Создано отдельное поручение {created.AssignmentNumber}.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError("Не удалось создать отдельное поручение", ex); }
+    }
+
+    private void CasesGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (CasesGrid.SelectedItem is not CaseRow item) return;
+        MessageBox.Show(
+            $"Номер дела: {item.CaseNumber}\nКлиент: {item.ClientName}\nНаправление: {item.CategoryName}\nНаименование: {item.Title}\nСуд: {(string.IsNullOrWhiteSpace(item.CourtName) ? "не указан" : item.CourtName)}\nГод регистрации: {item.Year}\nСтоимость услуг: {item.ServicePrice:N0} ₸\nДоговор: {item.ContractStatusText}",
+            "Карточка судебного дела", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void AssignmentsGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (AssignmentsGrid.SelectedItem is not AssignmentRow item) return;
+        MessageBox.Show(
+            $"Номер поручения: {item.AssignmentNumber}\nКлиент: {item.ClientName}\nСодержание: {item.Title}\nГод регистрации: {item.Year}\nСтоимость услуги: {item.ServicePrice:N0} ₸\nДоговор: {item.ContractStatusText}",
+            "Карточка отдельного поручения", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private async void RefreshCases_Click(object sender, RoutedEventArgs e) => await LoadCasesAsync();
@@ -235,8 +251,8 @@ public partial class MainWindow : Window
 
     private sealed record ClientRow(string FullName, string Iin, string BirthDate, string Contacts, string Address);
     private sealed record DeadlineRow(string Title, string DueDate, string StatusText, string LinkText, string Description);
-    private sealed record CaseRow(string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, long ServicePrice);
-    private sealed record AssignmentRow(string AssignmentNumber, string ClientName, string Title, long ServicePrice, string ContractStatusText);
+    private sealed record CaseRow(string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, long ServicePrice, string ContractStatusText);
+    private sealed record AssignmentRow(string AssignmentNumber, string ClientName, string Title, int Year, long ServicePrice, string ContractStatusText);
 }
 
 internal sealed class ClientEntryWindow : Window
