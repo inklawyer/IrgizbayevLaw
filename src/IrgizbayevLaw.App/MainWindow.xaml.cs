@@ -130,8 +130,9 @@ public partial class MainWindow : Window
         FinancePage.Visibility = section == "Finance" ? Visibility.Visible : Visibility.Collapsed;
         ContractsPage.Visibility = section == "Contracts" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = section == "Settings" ? Visibility.Visible : Visibility.Collapsed;
+        AuditPage.Visibility = section == "Audit" ? Visibility.Visible : Visibility.Collapsed;
         ReportsPage.Visibility = section == "Reports" ? Visibility.Visible : Visibility.Collapsed;
-        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" or "Documents" or "Archive" or "Finance" or "Contracts" or "Settings" or "Reports" ? Visibility.Collapsed : Visibility.Visible;
+        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" or "Documents" or "Archive" or "Finance" or "Contracts" or "Settings" or "Reports" or "Audit" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = button.Content?.ToString() ?? "Раздел";
         ComingSoonTitle.Text = PageTitle.Text;
         GlobalSearchBox.Text = "";
@@ -143,6 +144,7 @@ public partial class MainWindow : Window
         else if (section == "Finance") await LoadFinanceAsync();
         else if (section == "Contracts") await LoadContractsAsync();
         else if (section == "Reports") await LoadReportsAsync();
+        else if (section == "Audit") await LoadAuditAsync();
         else if (section == "Home") await RefreshDashboardAsync();
     }
 
@@ -155,6 +157,45 @@ public partial class MainWindow : Window
         else if (DocumentsPage.Visibility == Visibility.Visible) await LoadDocumentsAsync(GlobalSearchBox.Text);
         else if (FinancePage.Visibility == Visibility.Visible) await LoadFinanceAsync(GlobalSearchBox.Text);
         else if (ContractsPage.Visibility == Visibility.Visible) await LoadContractsAsync(GlobalSearchBox.Text);
+    }
+
+    private async Task LoadAuditAsync()
+    {
+        try
+        {
+            await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_databasePath};Foreign Keys=True");
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT EventDate, ActionType, ObjectType, COALESCE(Description,'') FROM ActivityLog ORDER BY ActivityId DESC LIMIT 1000;";
+            var rows = new List<AuditRow>();
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+                rows.Add(new AuditRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+            AuditGrid.ItemsSource = rows;
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить журнал действий", ex); }
+    }
+
+    private async Task LogActionAsync(string actionType, string objectType, long? objectId, string description)
+    {
+        try
+        {
+            await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_databasePath};Foreign Keys=True");
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO ActivityLog(EventDate, UserId, ActionType, ObjectType, ObjectId, Description) VALUES($date,NULL,$action,$type,$id,$description);";
+            command.Parameters.AddWithValue("$date", DateTimeOffset.UtcNow.ToString("O"));
+            command.Parameters.AddWithValue("$action", actionType);
+            command.Parameters.AddWithValue("$type", objectType);
+            command.Parameters.AddWithValue("$id", (object?)objectId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$description", description);
+            await command.ExecuteNonQueryAsync();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Данные сохранены, но запись в журнал действий не удалась.\n\n{ex.Message}",
+                "Предупреждение журнала", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private async Task LoadReportsAsync()
@@ -262,8 +303,9 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            await new ContractService(db).CreateAsync(new ContractDraft(dialog.ContractNumber, dialog.ContractDate,
+            var created = await new ContractService(db).CreateAsync(new ContractDraft(dialog.ContractNumber, dialog.ContractDate,
                 dialog.ClientId, dialog.SignedBy, dialog.AmountTiyn, dialog.Notes));
+            await LogActionAsync("Создан", "Договор", created.ContractId, created.ContractNumber ?? "Без номера");
             await LoadContractsAsync();
             MessageBox.Show("Договор сохранен.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -316,9 +358,10 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            await new FinanceService(db).RecordPaymentAsync(new PaymentDraft(dialog.ClientId, dialog.PaymentDate,
+            var created = await new FinanceService(db).RecordPaymentAsync(new PaymentDraft(dialog.ClientId, dialog.PaymentDate,
                 dialog.AmountTiyn, dialog.ReceivedBy, null, dialog.ReferenceNumber, dialog.Notes,
                 [new PaymentAllocationDraft(dialog.SelectedMatter.CaseId, dialog.SelectedMatter.AssignmentId, dialog.AmountTiyn)]));
+            await LogActionAsync("Зарегистрировано", "Поступление", created.PaymentId, (created.Amount / 100m).ToString("N2", CultureInfo.CurrentCulture) + " ₸");
             await LoadFinanceAsync(); await RefreshDashboardAsync();
             MessageBox.Show("Поступление сохранено. Расчет долей зафиксирован на дату поступления.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -349,6 +392,7 @@ public partial class MainWindow : Window
         try
         {
             var stored = await CreateDocumentService().AddAsync(dialog.FilePath, dialog.ClientId, dialog.CaseId, dialog.AssignmentId);
+            await LogActionAsync("Добавлен", "Документ", stored.DocumentId, stored.OriginalFileName);
             await LoadDocumentsAsync();
             MessageBox.Show($"Файл добавлен в электронный архив.\n\n{stored.OriginalFileName}\nРазмер: {stored.FileSize:N0} байт",
                 "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -390,7 +434,8 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            await new ClientService(db).CreateAsync(new ClientDraft(dialog.FullName, dialog.Iin, dialog.BirthDate, dialog.Address));
+            var created = await new ClientService(db).CreateAsync(new ClientDraft(dialog.FullName, dialog.Iin, dialog.BirthDate, dialog.Address));
+            await LogActionAsync("Создан", "Клиент", created.ClientId, created.FullName);
             await LoadClientsAsync();
             await RefreshDashboardAsync();
         }
@@ -442,8 +487,9 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var created = await new CaseService(db).CreateAsync(new CaseDraft(dialog.ClientId, dialog.CategoryCode, dialog.TitleValue,
+            var created = var created = await new CaseService(db).CreateAsync(new CaseDraft(dialog.ClientId, dialog.CategoryCode, dialog.TitleValue,
                 dialog.YearValue, dialog.CourtName, dialog.ContractStatus, dialog.ServicePrice));
+            await LogActionAsync("Создано", "Судебное дело", created.CaseId, created.CaseNumber + " " + created.Title);
             await LoadCasesAsync(); await RefreshDashboardAsync();
             MessageBox.Show($"Создано судебное дело {created.CaseNumber}.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -475,6 +521,7 @@ public partial class MainWindow : Window
             await using var db = CreateDb();
             var created = await new AssignmentService(db).CreateAsync(new AssignmentDraft(dialog.ClientId, dialog.TitleValue,
                 dialog.YearValue, null, dialog.ContractStatus, dialog.ServicePrice));
+            await LogActionAsync("Создано", "Отдельное поручение", created.AssignmentId, created.AssignmentNumber + " " + created.Title);
             await LoadAssignmentsAsync(); await RefreshDashboardAsync();
             MessageBox.Show($"Создано отдельное поручение {created.AssignmentNumber}.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -523,8 +570,9 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            await new DeadlineService(db).CreateAsync(new DeadlineCreateRequest(dialog.TitleValue, dialog.Description,
+            var createdId = await new DeadlineService(db).CreateAsync(new DeadlineCreateRequest(dialog.TitleValue, dialog.Description,
                 null, DateOnly.FromDateTime(dialog.DueDate), new DeadlineLinkInput(ClientId: dialog.ClientId)));
+            await LogActionAsync("Создан", "Срок", createdId, dialog.TitleValue);
             await LoadDeadlinesAsync(); await RefreshDashboardAsync();
         }
         catch (Exception ex) { ShowError("Не удалось создать срок", ex); }
@@ -604,7 +652,7 @@ public partial class MainWindow : Window
         "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Error);
 
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
-    private sealed record ContractRow(string ContractNumber, string ContractDate, string ClientName, string SignedBy, string Amount, string StatusText);
+    private sealed record AuditRow(string EventDate, string ActionType, string ObjectType, string Description);\n    private sealed record ContractRow(string ContractNumber, string ContractDate, string ClientName, string SignedBy, string Amount, string StatusText);
     private sealed record PaymentRow(long PaymentId, string PaymentDate, string ClientName, long Amount, string ReceivedBy, bool IsReversed)
     {
         public string AmountTenge => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);
