@@ -40,5 +40,5 @@ Still pending
 Acceptance status
 - Startup fix: confirmed by successful first and repeat Windows launches.
 - Updated client search: source and automated tests passed; manual retest in the updated installation is pending.
-- Test record persistence after restart: pending.
+- Test record persistence after restart: passed; ТЕСТОВЫЙ КЛИЕНТ remained in the database.
 - Pull request remains a draft until the remaining runtime acceptance checks are complete.
