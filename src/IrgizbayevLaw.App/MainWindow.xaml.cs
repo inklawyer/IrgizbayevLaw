@@ -1217,7 +1217,7 @@ internal sealed class FinancialTermsEntryWindow : Window
     }
 }
 
-internal sealed internal sealed class PaymentAllocationInput(FinanceMatterOption matter)
+internal sealed class PaymentAllocationInput(FinanceMatterOption matter)
 {
     public long? CaseId { get; } = matter.CaseId;
     public long? AssignmentId { get; } = matter.AssignmentId;
