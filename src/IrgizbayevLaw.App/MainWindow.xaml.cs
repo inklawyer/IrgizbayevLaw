@@ -393,6 +393,11 @@ public partial class MainWindow : Window
             PaymentsGrid.ItemsSource = rows.Select(x => new PaymentRow(x.PaymentId, x.PaymentDate, x.ClientName,
                 x.Amount, x.ReceivedBy, x.IsReversed)).ToList();
             PaymentResultText.Text = $"Поступлений: {rows.Count}";
+            var transfers = await db.Transfers.AsNoTracking().OrderByDescending(x => x.TransferDate).ThenByDescending(x => x.TransferId)
+                .Select(x => new TransferRow(x.TransferId, x.TransferDate, x.FromParty, x.ToParty, x.Amount,
+                    db.TransferReversals.Any(r => r.TransferId == x.TransferId))).ToListAsync();
+            TransfersGrid.ItemsSource = transfers;
+            TransferResultText.Text = $"Передач: {transfers.Count}";
         }
         catch (Exception ex) { ShowError("Не удалось загрузить платежи и расчеты", ex); }
     }
@@ -430,6 +435,23 @@ public partial class MainWindow : Window
             MessageBox.Show("Фактическая передача зарегистрирована.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError("Не удалось зарегистрировать передачу", ex); }
+    }
+
+    private async void ReverseTransfer_Click(object sender, RoutedEventArgs e)
+    {
+        if (TransfersGrid.SelectedItem is not TransferRow item) { MessageBox.Show("Сначала выберите передачу."); return; }
+        if (item.IsReversed) { MessageBox.Show("Эта передача уже отменена."); return; }
+        var dialog = new PaymentReversalEntryWindow { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            await using var db = CreateDb();
+            await new FinanceService(db).ReverseTransferAsync(item.TransferId, dialog.ReversalDate, dialog.Reason);
+            await LogActionAsync("Сторно передачи", "Партнерские расчеты", item.TransferId, dialog.Reason);
+            await LoadFinanceAsync();
+            MessageBox.Show("Сторно передачи сохранено отдельно; первоначальная запись осталась в истории.", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось выполнить сторно передачи", ex); }
     }
 
     private async void ReversePayment_Click(object sender, RoutedEventArgs e)
@@ -808,7 +830,7 @@ public partial class MainWindow : Window
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
     private sealed record AuditRow(string EventDate, string ActionType, string ObjectType, string Description);
     private sealed record ContractRow(string ContractNumber, string ContractDate, string ClientName, string SignedBy, string Amount, string StatusText);
-    private sealed record PaymentRow(long PaymentId, string PaymentDate, string ClientName, long Amount, string ReceivedBy, bool IsReversed)
+    private sealed record TransferRow(long TransferId, string TransferDate, string FromParty, string ToParty, long Amount, bool IsReversed)\n    {\n        public string FromPartyText => FromParty == "User" ? "Пользователь" : "Партнер";\n        public string ToPartyText => ToParty == "User" ? "Пользователь" : "Партнер";\n        public string AmountTenge => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);\n        public string StatusText => IsReversed ? "Отменена сторно" : "Проведена";\n    }\n    private sealed record PaymentRow(long PaymentId, string PaymentDate, string ClientName, long Amount, string ReceivedBy, bool IsReversed)
     {
         public string AmountTenge => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);
         public string ReceiverText => ReceivedBy == "User" ? "Пользователь" : "Партнер";
