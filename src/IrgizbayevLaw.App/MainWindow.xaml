@@ -43,7 +43,7 @@
                     <ComboBox x:Name="YearFilterBox" Width="115" Height="34" VerticalContentAlignment="Center" SelectionChanged="YearFilterBox_SelectionChanged"/>
                 </StackPanel>
                 <TextBox x:Name="GlobalSearchBox" Width="310" Height="34" VerticalContentAlignment="Center" Padding="10,0"
-                         HorizontalAlignment="Right" TextChanged="GlobalSearchBox_TextChanged" ToolTip="Поиск по клиентам"/>
+                         HorizontalAlignment="Right" TextChanged="GlobalSearchBox_TextChanged" KeyDown="GlobalSearchBox_KeyDown" ToolTip="Введите текст для поиска в разделе. Нажмите Enter, чтобы искать во всех разделах."/>
             </DockPanel>
             <Grid Grid.Row="1">
                 <Grid x:Name="HomePage" Visibility="Visible">

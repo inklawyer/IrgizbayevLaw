@@ -221,6 +221,73 @@ public partial class MainWindow : Window
         else if (ContractsPage.Visibility == Visibility.Visible) await LoadContractsAsync(GlobalSearchBox.Text);
     }
 
+    private async void GlobalSearchBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter || string.IsNullOrWhiteSpace(GlobalSearchBox.Text)) return;
+        e.Handled = true;
+        await ShowGlobalSearchAsync(GlobalSearchBox.Text);
+    }
+
+    private async Task ShowGlobalSearchAsync(string query)
+    {
+        try
+        {
+            var term = query.Trim();
+            await using var db = CreateDb();
+            var rows = new List<GlobalSearchRow>();
+            var clients = await new ClientService(db).SearchAsync(term, 200);
+            rows.AddRange(clients.Where(x => !x.IsArchived).Select(x =>
+                new GlobalSearchRow("Клиент", x.Iin ?? "", x.FullName, x.Address ?? "")));
+            var cases = await new CaseService(db).SearchAsync(term, year: null);
+            rows.AddRange(cases.Select(x =>
+                new GlobalSearchRow("Судебное дело", x.CaseNumber, x.Client?.FullName ?? "", x.Title)));
+            var assignments = await new AssignmentService(db).SearchAsync(term, year: null);
+            rows.AddRange(assignments.Select(x =>
+                new GlobalSearchRow("Отдельное поручение", x.AssignmentNumber, x.Client?.FullName ?? "", x.Title)));
+            var documents = await CreateDocumentService().SearchAsync(term, year: null);
+            rows.AddRange(documents.Select(x =>
+                new GlobalSearchRow("Документ", x.LinkedTo, "", x.OriginalFileName)));
+
+            var grid = new DataGrid
+            {
+                AutoGenerateColumns = false,
+                IsReadOnly = true,
+                CanUserAddRows = false,
+                ItemsSource = rows,
+                Margin = new Thickness(14)
+            };
+            grid.Columns.Add(new DataGridTextColumn { Header = "Раздел", Binding = new System.Windows.Data.Binding(nameof(GlobalSearchRow.Section)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+            grid.Columns.Add(new DataGridTextColumn { Header = "Номер / связь", Binding = new System.Windows.Data.Binding(nameof(GlobalSearchRow.Reference)), Width = new DataGridLength(2, DataGridLengthUnitType.Star) });
+            grid.Columns.Add(new DataGridTextColumn { Header = "Клиент", Binding = new System.Windows.Data.Binding(nameof(GlobalSearchRow.ClientName)), Width = new DataGridLength(2, DataGridLengthUnitType.Star) });
+            grid.Columns.Add(new DataGridTextColumn { Header = "Наименование / файл", Binding = new System.Windows.Data.Binding(nameof(GlobalSearchRow.Description)), Width = new DataGridLength(3, DataGridLengthUnitType.Star) });
+            var content = new DockPanel();
+            var summary = new TextBlock
+            {
+                Text = $"Найдено записей: {rows.Count}",
+                Margin = new Thickness(14, 14, 14, 0),
+                Foreground = System.Windows.Media.Brushes.DimGray
+            };
+            DockPanel.SetDock(summary, Dock.Top);
+            content.Children.Add(summary);
+            content.Children.Add(grid);
+            var window = new Window
+            {
+                Owner = this,
+                Title = "Поиск по всей программе",
+                Width = 980,
+                Height = 600,
+                MinWidth = 760,
+                MinHeight = 420,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = content
+            };
+            window.ShowDialog();
+        }
+        catch (Exception ex) { ShowError("Не удалось выполнить общий поиск", ex); }
+    }
+
+    private sealed record GlobalSearchRow(string Section, string Reference, string ClientName, string Description);
+
     private async Task LoadAuditAsync()
     {
         try
