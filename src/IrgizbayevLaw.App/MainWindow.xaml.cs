@@ -952,7 +952,9 @@ internal sealed class RescheduleDeadlineWindow : Window
 }
 
 
-internal sealed record DeadlineTargetOption(long? ClientId, long? CaseId, long? AssignmentId, string Label);\n\ninternal sealed record DocumentTargetOption(long? ClientId, long? CaseId, long? AssignmentId, string Label);
+internal sealed record DeadlineTargetOption(long? ClientId, long? CaseId, long? AssignmentId, string Label);
+
+internal sealed record DocumentTargetOption(long? ClientId, long? CaseId, long? AssignmentId, string Label);
 
 internal sealed class DocumentEntryWindow : Window
 {
