@@ -149,15 +149,39 @@
                         <TextBlock x:Name="PaymentResultText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
                     </DockPanel>
                     <TextBlock x:Name="FinanceBalanceText" Grid.Row="1" Margin="0,0,0,10" Foreground="#263746" FontWeight="SemiBold"/>
-                    <DataGrid x:Name="PaymentsGrid" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" MouseDoubleClick="PaymentDetails_MouseDoubleClick" ToolTip="Дважды щёлкните по поступлению, чтобы посмотреть распределение">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Дата" Binding="{Binding PaymentDate}" Width="*"/>
-                            <DataGridTextColumn Header="Клиент" Binding="{Binding ClientName}" Width="2*"/>
-                            <DataGridTextColumn Header="Сумма, ₸" Binding="{Binding AmountTenge}" Width="*"/>
-                            <DataGridTextColumn Header="Получатель" Binding="{Binding ReceiverText}" Width="*"/>
-                            <DataGridTextColumn Header="Состояние" Binding="{Binding StatusText}" Width="*"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <TabControl Grid.Row="2">
+                        <TabItem Header="Поступления">
+                            <Grid>
+                                <DataGrid x:Name="PaymentsGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" MouseDoubleClick="PaymentDetails_MouseDoubleClick" ToolTip="Дважды щёлкните по поступлению, чтобы посмотреть распределение">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Дата" Binding="{Binding PaymentDate}" Width="*"/>
+                                        <DataGridTextColumn Header="Клиент" Binding="{Binding ClientName}" Width="2*"/>
+                                        <DataGridTextColumn Header="Сумма, ₸" Binding="{Binding AmountTenge}" Width="*"/>
+                                        <DataGridTextColumn Header="Получатель" Binding="{Binding ReceiverText}" Width="*"/>
+                                        <DataGridTextColumn Header="Состояние" Binding="{Binding StatusText}" Width="*"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </TabItem>
+                        <TabItem Header="Фактические передачи">
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                <DockPanel Grid.Row="0" Margin="8">
+                                    <Button Content="Сторно выбранной передачи" Width="230" Height="34" Click="ReverseTransfer_Click"/>
+                                    <TextBlock x:Name="TransferResultText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
+                                </DockPanel>
+                                <DataGrid x:Name="TransfersGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Дата" Binding="{Binding TransferDate}" Width="*"/>
+                                        <DataGridTextColumn Header="От кого" Binding="{Binding FromPartyText}" Width="*"/>
+                                        <DataGridTextColumn Header="Кому" Binding="{Binding ToPartyText}" Width="*"/>
+                                        <DataGridTextColumn Header="Сумма, ₸" Binding="{Binding AmountTenge}" Width="*"/>
+                                        <DataGridTextColumn Header="Состояние" Binding="{Binding StatusText}" Width="*"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </TabItem>
+                    </TabControl>
                 </Grid>
                 <Grid x:Name="ContractsPage" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
