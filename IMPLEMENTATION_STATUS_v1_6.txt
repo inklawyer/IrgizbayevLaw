@@ -1,0 +1,29 @@
+IRGIZBAYEV LAW — IMPLEMENTATION STATUS v1.6
+Date: 2026-12-17
+
+Scope of this increment
+- Added case-insensitive search for court cases by case number, title and client name.
+- Added case-insensitive search for standalone assignments by assignment number, title and client name.
+- Updated WPF registries to use the corresponding service search methods.
+- Added SQLite-backed xUnit coverage for lowercase Cyrillic text in case and assignment searches.
+
+Repository and review
+- Baseline commit: 126b090634190e918c2d6b611f7fbda1604f6680
+- Working branch: feature/case-assignment-workflows
+- Pull request: https://github.com/inklawyer/IrgizbayevLaw/pull/2
+
+Automated Windows validation
+- Schema and source-structure checks: passed.
+- NuGet restore and full Release solution build: passed.
+- Automated tests, including case and assignment search tests: passed.
+- Self-contained win-x64 publish: passed.
+- Inno Setup installer build and artifact upload: passed.
+- Workflow: https://github.com/inklawyer/IrgizbayevLaw/actions/runs/49989088396
+
+Not yet verified
+- Manual lowercase/mixed-case search in the updated installed application on the user's Windows computer.
+- Case and assignment creation, numbering, links, statuses and editing in the full user workflow.
+
+Acceptance status
+- Source code and automated checks: passed in CI.
+- Manual verification of this increment: pending.

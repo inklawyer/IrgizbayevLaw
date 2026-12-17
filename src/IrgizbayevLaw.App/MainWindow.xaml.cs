@@ -144,13 +144,7 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var q = db.Cases.AsNoTracking().Where(x => !x.IsVoided).Include(x => x.Client).AsQueryable();
-            if (!string.IsNullOrWhiteSpace(query))
-            {
-                var term = query.Trim();
-                q = q.Where(x => x.CaseNumber.Contains(term) || x.Title.Contains(term) || x.Client!.FullName.Contains(term));
-            }
-            var items = await q.OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Take(1000).ToListAsync();
+            var items = await new CaseService(db).SearchAsync(query);
             CasesGrid.ItemsSource = items.Select(x => new CaseRow(x.CaseNumber, x.Client?.FullName ?? "", CategoryName(x.CategoryCode), x.Title, x.CourtName ?? "", x.ServicePrice)).ToList();
             CaseResultText.Text = $"Найдено: {items.Count}";
         }
@@ -162,13 +156,7 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var q = db.Assignments.AsNoTracking().Where(x => !x.IsVoided).Include(x => x.Client).AsQueryable();
-            if (!string.IsNullOrWhiteSpace(query))
-            {
-                var term = query.Trim();
-                q = q.Where(x => x.AssignmentNumber.Contains(term) || x.Title.Contains(term) || x.Client!.FullName.Contains(term));
-            }
-            var items = await q.OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Take(1000).ToListAsync();
+            var items = await new AssignmentService(db).SearchAsync(query);
             AssignmentsGrid.ItemsSource = items.Select(x => new AssignmentRow(x.AssignmentNumber, x.Client?.FullName ?? "", x.Title, x.ServicePrice, ContractStatusName(x.ContractStatus))).ToList();
             AssignmentResultText.Text = $"Найдено: {items.Count}";
         }
@@ -329,7 +317,7 @@ internal abstract class WorkEntryWindowBase : Window
 
     protected WorkEntryWindowBase(string databasePath, string title)
     {
-        DatabasePath = databasePath; Title = title; Width = 520; Height = 500; ResizeMode = ResizeMode.NoResize;
+        DatabasePath = databasePath; Title = title; Width = 520; Height = 560; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
         ContractBox.ItemsSource = new[] { new KeyValuePair<string,string>("None", "Без договора"), new("Planned", "Договор планируется"), new("Signed", "Договор заключен") };
         ContractBox.DisplayMemberPath = "Value"; ContractBox.SelectedValuePath = "Key"; ContractBox.SelectedIndex = 0;
@@ -365,7 +353,13 @@ internal abstract class WorkEntryWindowBase : Window
             DialogResult = true;
         };
         buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true });
-        panel.Children.Add(buttons); Content = panel;
+        panel.Children.Add(buttons);
+        Content = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = panel
+        };
     }
 }
 

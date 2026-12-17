@@ -45,3 +45,8 @@ The WPF shell now includes connected registries for court cases and standalone a
 ## v1.5 — WPF startup reliability
 
 The navigation style resources are declared before the controls that use them. Database initialization and window creation now have separate error dialogs that display full exception details. Client search now ignores letter case for Cyrillic and Latin text across names, IIN and contacts. Windows GitHub Actions passed schema/source validation, solution build, automated tests (including case-insensitive Cyrillic client search), self-contained publish and installer creation for this increment. The user confirmed first and repeat launches on Windows. The user confirmed lowercase client search works in the updated installation and that the fictitious client remained after closing and reopening the updated app. See `IMPLEMENTATION_STATUS_v1_5.txt`.
+
+
+## v1.6 — Case and assignment search
+
+Search in the court case and standalone assignment registries now ignores letter case for Cyrillic and Latin text in numbers, titles and client names. The Windows CI workflow passed the new SQLite-backed xUnit coverage, full solution build, win-x64 publish and installer creation. Manual search in the updated Windows installation remains to be confirmed. See `IMPLEMENTATION_STATUS_v1_6.txt`.

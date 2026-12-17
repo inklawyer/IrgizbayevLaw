@@ -54,6 +54,26 @@ public sealed class CaseService(PracticeDbContext db)
         return item;
     }
 
+    public async Task<List<LegalCase>> SearchAsync(string? query, int take = 1000,
+        CancellationToken cancellationToken = default)
+    {
+        take = Math.Clamp(take, 1, 5000);
+        var items = await db.Cases.AsNoTracking().Include(x => x.Client)
+            .Where(x => !x.IsVoided)
+            .OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo)
+            .ToListAsync(cancellationToken);
+
+        var term = query?.Trim();
+        if (string.IsNullOrEmpty(term)) return items.Take(take).ToList();
+
+        return items.Where(x =>
+                ContainsIgnoreCase(x.CaseNumber, term) ||
+                ContainsIgnoreCase(x.Title, term) ||
+                ContainsIgnoreCase(x.Client?.FullName, term))
+            .Take(take)
+            .ToList();
+    }
+
     public Task<List<LegalCase>> GetByClientAsync(long clientId, CancellationToken cancellationToken = default) =>
         db.Cases.AsNoTracking().Where(x => x.ClientId == clientId && !x.IsVoided)
             .OrderByDescending(x => x.Year).ThenBy(x => x.CaseNumber).ToListAsync(cancellationToken);
@@ -67,6 +87,9 @@ public sealed class CaseService(PracticeDbContext db)
         item.UpdatedAt = DateTimeOffset.UtcNow.ToString("O");
         await db.SaveChangesAsync(cancellationToken);
     }
+
+    private static bool ContainsIgnoreCase(string? value, string query) =>
+        value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
