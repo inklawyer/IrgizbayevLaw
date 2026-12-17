@@ -26,6 +26,7 @@ Validation
 
 Not yet verified
 - Repeat launch of the installed application: user confirmed it opened a second time on 2026-12-17.
+- Client registry screen opened and loaded successfully; it displayed 0 records in the fresh database on 2026-12-17.
 - Data retention after saving a record has not yet been tested (no test record was added).
 - Core user scenarios with test data (client, matter, assignment, deadline, document and payment).
 - The original StaticResourceExtension error is resolved at runtime: the user confirmed the first installed launch on Windows on 2026-12-17 and provided a screenshot of the loaded main window. The screenshot shows an empty new database (all counters are zero).
@@ -36,5 +37,6 @@ Acceptance status
 - Installer artifact: created by CI.
 - First installed application launch: confirmed by the user on Windows on 2026-12-17.
 - Repeat launch: passed.
-- Data retention after saving a record and core user scenarios: pending.
+- Client registry loading: passed; creation/search and data retention remain pending.
+- Other core user scenarios: pending.
 - Pull request remains a draft until remaining runtime acceptance checks are complete.
