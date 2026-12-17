@@ -84,7 +84,7 @@ public partial class MainWindow : Window
             var clients = await db.Clients.Where(x => clientIds.Contains(x.ClientId)).ToDictionaryAsync(x => x.ClientId, x => x.FullName);
             var cases = await db.Cases.Where(x => caseIds.Contains(x.CaseId)).ToDictionaryAsync(x => x.CaseId, x => x.CaseNumber);
             var assignments = await db.Assignments.Where(x => assignmentIds.Contains(x.AssignmentId)).ToDictionaryAsync(x => x.AssignmentId, x => x.AssignmentNumber);
-            DeadlinesGrid.ItemsSource = items.Select(x => new DeadlineRow(x.Title, x.DueDate, StatusName(x.Status),
+            DeadlinesGrid.ItemsSource = items.Select(x => new DeadlineRow(x.DeadlineId, x.Title, x.DueDate, StatusName(x.Status),
                 LinkName(x.Links.FirstOrDefault(), clients, cases, assignments), x.Description ?? "")).ToList();
             DeadlineResultText.Text = $"Открытых сроков: {items.Count}";
         }
@@ -234,6 +234,56 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("Не удалось создать срок", ex); }
     }
 
+    private async void CompleteDeadline_Click(object sender, RoutedEventArgs e)
+    {
+        if (DeadlinesGrid.SelectedItem is not DeadlineRow item)
+        {
+            MessageBox.Show("Сначала выберите срок в списке.", "Контроль сроков", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (MessageBox.Show($"Отметить срок «{item.Title}» исполненным?", "Контроль сроков", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            await using var db = CreateDb();
+            await new DeadlineService(db).SetStatusAsync(item.DeadlineId, "Completed");
+            await LoadDeadlinesAsync(); await RefreshDashboardAsync();
+        }
+        catch (Exception ex) { ShowError("Не удалось изменить статус срока", ex); }
+    }
+
+    private async void RescheduleDeadline_Click(object sender, RoutedEventArgs e)
+    {
+        if (DeadlinesGrid.SelectedItem is not DeadlineRow item)
+        {
+            MessageBox.Show("Сначала выберите срок в списке.", "Контроль сроков", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (!DateOnly.TryParseExact(item.DueDate, "yyyy-MM-dd", out var currentDate)) currentDate = DateOnly.FromDateTime(DateTime.Today);
+        var dialog = new RescheduleDeadlineWindow(currentDate) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            await using var db = CreateDb();
+            await new DeadlineService(db).RescheduleAsync(item.DeadlineId, dialog.NewDate, dialog.Reason);
+            await LoadDeadlinesAsync();
+        }
+        catch (Exception ex) { ShowError("Не удалось перенести срок", ex); }
+    }
+
+    private async void DeadlineDetails_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (DeadlinesGrid.SelectedItem is not DeadlineRow item) return;
+        try
+        {
+            await using var db = CreateDb();
+            var history = await new DeadlineService(db).GetHistoryAsync(item.DeadlineId);
+            var changes = history.Count == 0 ? "Переносов не было." : string.Join("\n", history.Select(h => $"{h.OldDueDate} → {h.NewDueDate}: {h.ChangeReason}"));
+            MessageBox.Show($"Название: {item.Title}\nДата: {item.DueDate}\nСтатус: {item.StatusText}\nСвязь: {item.LinkText}\nОписание: {item.Description}\n\nИстория переносов:\n{changes}",
+                "Карточка срока", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось открыть срок", ex); }
+    }
+
     private async void RefreshDeadlines_Click(object sender, RoutedEventArgs e) => await LoadDeadlinesAsync();
 
     private static string LinkName(DeadlineLink? link, IReadOnlyDictionary<long, string> clients,
@@ -258,7 +308,7 @@ public partial class MainWindow : Window
         "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Error);
 
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
-    private sealed record DeadlineRow(string Title, string DueDate, string StatusText, string LinkText, string Description);
+    private sealed record DeadlineRow(long DeadlineId, string Title, string DueDate, string StatusText, string LinkText, string Description);
     private sealed record CaseRow(string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, long ServicePrice, string ContractStatusText);
     private sealed record AssignmentRow(string AssignmentNumber, string ClientName, string Title, int Year, long ServicePrice, string ContractStatusText);
 }
@@ -405,5 +455,30 @@ internal sealed class AssignmentEntryWindow : WorkEntryWindowBase
     public AssignmentEntryWindow(string databasePath) : base(databasePath, "Новое отдельное поручение")
     {
         BuildForm(("Клиент *", Clients), ("Содержание поручения *", TitleBox), ("Год регистрации", YearBox), ("Стоимость услуги, ₸", PriceBox), ("Договор", ContractBox));
+    }
+}
+
+
+internal sealed class RescheduleDeadlineWindow : Window
+{
+    private readonly DatePicker _date = new();
+    private readonly TextBox _reason = new();
+    public DateOnly NewDate => DateOnly.FromDateTime(_date.SelectedDate ?? DateTime.Today);
+    public string Reason => _reason.Text.Trim();
+
+    public RescheduleDeadlineWindow(DateOnly currentDate)
+    {
+        Title = "Перенос срока"; Width = 440; Height = 250; ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(new TextBlock { Text = "Новая дата срока *", Margin = new Thickness(0, 0, 0, 5) });
+        _date.SelectedDate = currentDate.ToDateTime(TimeOnly.MinValue); panel.Children.Add(_date);
+        panel.Children.Add(new TextBlock { Text = "Причина переноса *", Margin = new Thickness(0, 12, 0, 5) });
+        _reason.Height = 32; panel.Children.Add(_reason);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+        var save = new Button { Content = "Сохранить перенос", Width = 140, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) => { if (Reason.Length == 0) { MessageBox.Show("Укажите причину переноса."); return; } DialogResult = true; };
+        buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true });
+        panel.Children.Add(buttons); Content = panel;
     }
 }
