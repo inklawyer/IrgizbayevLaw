@@ -4,6 +4,7 @@ Date: 2026-12-17
 Scope of this increment
 - Fixed WPF navigation resource lookup by moving Window.Resources before the controls that use StaticResource NavButton.
 - Separated database initialization errors from window creation/show errors.
+- Made client search case-insensitive for Russian/Cyrillic and Latin text in client name, IIN and contacts.
 - Error dialogs now include Exception.ToString() output for full stack trace and inner exception details.
 
 Repository baseline
@@ -41,7 +42,7 @@ Acceptance status
 - Installer artifact: created by CI.
 - First installed application launch: confirmed by the user on Windows on 2026-12-17.
 - Repeat launch: passed.
-- Client registry loading, dialog opening and client creation with fictitious data: passed. Search and persistence after restart remain pending.
+- Client registry loading, dialog opening and client creation with fictitious data: passed. Search behavior is covered by passing automated tests; manual lowercase search in the new installed build and persistence after restart remain pending.
 - Court cases registry screen opening: passed; case creation/search and numbering remain pending.
 - Standalone assignments registry screen opening: passed; assignment creation/search and numbering remain pending.
 - Deadlines registry screen opening: passed; deadline creation, linking and status behavior remain pending.
