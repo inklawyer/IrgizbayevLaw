@@ -127,7 +127,7 @@
                     <DockPanel Grid.Row="0" Margin="0,0,0,12">
                         <Button Content="Добавить документ" Width="160" Height="34" Click="AddDocument_Click"/>
                         <Button Content="Открыть выбранный" Width="160" Height="34" Margin="8,0,0,0" Click="OpenDocument_Click"/>
-                        <Button Content="Добавить новую версию" Width="180" Height="34" Margin="8,0,0,0" Click="AddDocumentVersion_Click"/>
+                        <Button Content="Зарегистрировать в деле" Width="180" Height="34" Margin="8,0,0,0" Click="RegisterDocument_Click"/><Button Content="Регистрации" Width="120" Height="34" Margin="8,0,0,0" Click="ViewDocumentRegistrations_Click"/><Button Content="Новая версия" Width="130" Height="34" Margin="8,0,0,0" Click="AddDocumentVersion_Click"/>
                         <TextBlock x:Name="DocumentResultText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
                     </DockPanel>
                     <DataGrid x:Name="DocumentsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
