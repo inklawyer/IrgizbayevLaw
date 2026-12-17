@@ -469,6 +469,36 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("Не удалось открыть документ", ex); }
     }
 
+    private async void RegisterDocument_Click(object sender, RoutedEventArgs e)
+    {
+        if (DocumentsGrid.SelectedItem is not DocumentRow row) { MessageBox.Show("Сначала выберите документ в списке."); return; }
+        var dialog = new DocumentRegistrationEntryWindow(_databasePath) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedMatter is null) return;
+        try
+        {
+            var result = await CreateDocumentService().RegisterAsync(row.DocumentId, dialog.SelectedMatter.CaseId,
+                dialog.SelectedMatter.AssignmentId, new DocumentRegistrationDraft(dialog.Direction,
+                    DateOnly.FromDateTime(dialog.RegistrationDate), dialog.DocumentDate, null, dialog.SenderRecipient, null, dialog.Notes));
+            await LogActionAsync("Зарегистрирован", "Документ", row.DocumentId, result.RegistrationNumber);
+            MessageBox.Show($"Документ зарегистрирован под номером:\n{result.RegistrationNumber}",
+                "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось зарегистрировать документ в деле", ex); }
+    }
+
+    private async void ViewDocumentRegistrations_Click(object sender, RoutedEventArgs e)
+    {
+        if (DocumentsGrid.SelectedItem is not DocumentRow row) { MessageBox.Show("Сначала выберите документ в списке."); return; }
+        try
+        {
+            var registrations = await CreateDocumentService().GetRegistrationsAsync(row.DocumentId);
+            var text = registrations.Count == 0 ? "Документ еще не зарегистрирован в деле или поручении." :
+                string.Join("\n", registrations.Select(x => $"{x.RegistrationNumber} — {x.Direction}"));
+            MessageBox.Show(text, "Регистрации документа", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось загрузить регистрации", ex); }
+    }
+
     private async void AddDocumentVersion_Click(object sender, RoutedEventArgs e)
     {
         if (DocumentsGrid.SelectedItem is not DocumentRow row) { MessageBox.Show("Сначала выберите документ в списке."); return; }
@@ -1135,6 +1165,58 @@ internal sealed class ContractEntryWindow : Window
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         var save = new Button { Content = "Сохранить договор", Width = 150, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         save.Click += (_, _) => { if (ClientId <= 0 || AmountTiyn == -1) { MessageBox.Show("Выберите клиента и проверьте сумму договора."); return; } DialogResult = true; };
+        buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true }); panel.Children.Add(buttons); Content = panel;
+    }
+
+    private static void Add(Panel panel, string label, FrameworkElement control)
+    {
+        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 4), Foreground = System.Windows.Media.Brushes.DimGray });
+        if (control is TextBox tb) { tb.Height = 30; tb.Padding = new Thickness(7, 4, 7, 4); }
+        panel.Children.Add(control);
+    }
+}
+
+
+internal sealed class DocumentRegistrationEntryWindow : Window
+{
+    private readonly string _databasePath;
+    private readonly ComboBox _matter = new(), _direction = new();
+    private readonly DatePicker _registrationDate = new() { SelectedDate = DateTime.Today };
+    private readonly DatePicker _documentDate = new();
+    private readonly TextBox _sender = new(), _notes = new();
+    public FinanceMatterOption? SelectedMatter => _matter.SelectedItem as FinanceMatterOption;
+    public string Direction => _direction.SelectedValue?.ToString() ?? "Other";
+    public DateTime RegistrationDate => _registrationDate.SelectedDate ?? DateTime.Today;
+    public DateOnly? DocumentDate => _documentDate.SelectedDate is DateTime date ? DateOnly.FromDateTime(date) : null;
+    public string? SenderRecipient => string.IsNullOrWhiteSpace(_sender.Text) ? null : _sender.Text.Trim();
+    public string? Notes => string.IsNullOrWhiteSpace(_notes.Text) ? null : _notes.Text.Trim();
+
+    public DocumentRegistrationEntryWindow(string databasePath)
+    {
+        _databasePath = databasePath; Title = "Регистрация документа"; Width = 520; Height = 470;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        Add(panel, "Дело или поручение *", _matter); _matter.DisplayMemberPath = "Label";
+        Add(panel, "Направление *", _direction);
+        _direction.ItemsSource = new[] { new KeyValuePair<string,string>("Incoming","Входящий"), new("Outgoing","Исходящий"), new("Other","Иное") };
+        _direction.DisplayMemberPath = "Value"; _direction.SelectedValuePath = "Key"; _direction.SelectedIndex = 0;
+        Add(panel, "Дата регистрации *", _registrationDate); Add(panel, "Дата документа", _documentDate);
+        Add(panel, "Отправитель / получатель", _sender); Add(panel, "Примечание", _notes);
+        Loaded += async (_, _) =>
+        {
+            try
+            {
+                await using var db = new PracticeDbContext(new DbContextOptionsBuilder<PracticeDbContext>().UseSqlite($"Data Source={_databasePath};Foreign Keys=True").Options);
+                var options = new List<FinanceMatterOption>();
+                options.AddRange(await db.Cases.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new FinanceMatterOption(x.CaseId, null, "Дело: " + x.CaseNumber + " — " + x.Title + " (" + x.Client!.FullName + ")")).ToListAsync());
+                options.AddRange(await db.Assignments.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo).Select(x => new FinanceMatterOption(null, x.AssignmentId, "Поручение: " + x.AssignmentNumber + " — " + x.Title + " (" + x.Client!.FullName + ")")).ToListAsync());
+                _matter.ItemsSource = options; if (options.Count > 0) _matter.SelectedIndex = 0;
+            }
+            catch (Exception ex) { MessageBox.Show($"Не удалось загрузить дела.\n\n{ex.Message}"); }
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var save = new Button { Content = "Зарегистрировать", Width = 130, Height = 32, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) => { if (SelectedMatter is null) { MessageBox.Show("Выберите дело или поручение."); return; } DialogResult = true; };
         buttons.Children.Add(save); buttons.Children.Add(new Button { Content = "Отмена", Width = 90, Height = 32, IsCancel = true }); panel.Children.Add(buttons); Content = panel;
     }
 
