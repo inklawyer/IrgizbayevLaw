@@ -652,7 +652,8 @@ public partial class MainWindow : Window
         "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Error);
 
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
-    private sealed record AuditRow(string EventDate, string ActionType, string ObjectType, string Description);\n    private sealed record ContractRow(string ContractNumber, string ContractDate, string ClientName, string SignedBy, string Amount, string StatusText);
+    private sealed record AuditRow(string EventDate, string ActionType, string ObjectType, string Description);
+    private sealed record ContractRow(string ContractNumber, string ContractDate, string ClientName, string SignedBy, string Amount, string StatusText);
     private sealed record PaymentRow(long PaymentId, string PaymentDate, string ClientName, long Amount, string ReceivedBy, bool IsReversed)
     {
         public string AmountTenge => (Amount / 100m).ToString("N2", CultureInfo.CurrentCulture);
