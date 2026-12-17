@@ -174,6 +174,18 @@
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>
+                <Grid x:Name="SettingsPage" Visibility="Collapsed">
+                    <Border Background="White" CornerRadius="8" Padding="24">
+                        <StackPanel>
+                            <TextBlock Text="Резервные копии" FontSize="19" FontWeight="SemiBold"/>
+                            <TextBlock Text="Копия включает базу данных и документы. Восстановление сначала проверяет архив и просит подтверждение." Foreground="#687784" TextWrapping="Wrap" Margin="0,10,0,16"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Создать резервную копию…" Width="220" Height="36" Click="CreateBackup_Click"/>
+                                <Button Content="Восстановить из копии…" Width="220" Height="36" Margin="10,0,0,0" Click="RestoreBackup_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
                 <Border x:Name="ComingSoonPage" Visibility="Collapsed" Background="White" CornerRadius="8" Padding="24">
                     <StackPanel><TextBlock x:Name="ComingSoonTitle" Text="Раздел" FontSize="19" FontWeight="SemiBold"/><TextBlock Text="Раздел предусмотрен архитектурой. Подключение выполняется поэтапно после проверки текущих модулей." Foreground="#687784" TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel>
                 </Border>
