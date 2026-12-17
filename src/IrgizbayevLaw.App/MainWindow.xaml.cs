@@ -543,7 +543,7 @@ public partial class MainWindow : Window
         try
         {
             await using var db = CreateDb();
-            var created = var created = await new CaseService(db).CreateAsync(new CaseDraft(dialog.ClientId, dialog.CategoryCode, dialog.TitleValue,
+            var created = await new CaseService(db).CreateAsync(new CaseDraft(dialog.ClientId, dialog.CategoryCode, dialog.TitleValue,
                 dialog.YearValue, dialog.CourtName, dialog.ContractStatus, dialog.ServicePrice));
             await LogActionAsync("Создано", "Судебное дело", created.CaseId, created.CaseNumber + " " + created.Title);
             await LoadCasesAsync(); await RefreshDashboardAsync();
