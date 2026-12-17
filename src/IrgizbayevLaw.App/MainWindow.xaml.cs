@@ -130,7 +130,8 @@ public partial class MainWindow : Window
         FinancePage.Visibility = section == "Finance" ? Visibility.Visible : Visibility.Collapsed;
         ContractsPage.Visibility = section == "Contracts" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = section == "Settings" ? Visibility.Visible : Visibility.Collapsed;
-        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" or "Documents" or "Archive" or "Finance" or "Contracts" or "Settings" ? Visibility.Collapsed : Visibility.Visible;
+        ReportsPage.Visibility = section == "Reports" ? Visibility.Visible : Visibility.Collapsed;
+        ComingSoonPage.Visibility = section is "Home" or "Clients" or "Deadlines" or "Cases" or "Assignments" or "Documents" or "Archive" or "Finance" or "Contracts" or "Settings" or "Reports" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = button.Content?.ToString() ?? "Раздел";
         ComingSoonTitle.Text = PageTitle.Text;
         GlobalSearchBox.Text = "";
@@ -141,6 +142,7 @@ public partial class MainWindow : Window
         else if (section is "Documents" or "Archive") await LoadDocumentsAsync();
         else if (section == "Finance") await LoadFinanceAsync();
         else if (section == "Contracts") await LoadContractsAsync();
+        else if (section == "Reports") await LoadReportsAsync();
         else if (section == "Home") await RefreshDashboardAsync();
     }
 
@@ -153,6 +155,45 @@ public partial class MainWindow : Window
         else if (DocumentsPage.Visibility == Visibility.Visible) await LoadDocumentsAsync(GlobalSearchBox.Text);
         else if (FinancePage.Visibility == Visibility.Visible) await LoadFinanceAsync(GlobalSearchBox.Text);
         else if (ContractsPage.Visibility == Visibility.Visible) await LoadContractsAsync(GlobalSearchBox.Text);
+    }
+
+    private async Task LoadReportsAsync()
+    {
+        try
+        {
+            await using var db = CreateDb();
+            var clients = await db.Clients.CountAsync(x => !x.IsArchived);
+            var cases = await db.Cases.CountAsync(x => !x.IsVoided);
+            var assignments = await db.Assignments.CountAsync(x => !x.IsVoided);
+            var deadlines = await db.Deadlines.CountAsync(x => x.Status != "Completed" && x.Status != "Cancelled");
+            var documents = await Microsoft.Data.Sqlite.SqliteConnection.OpenAsync;
+        }
+        catch (Exception ex) { ShowError("Не удалось подготовить сводку", ex); }
+    }
+
+    private async void ExportReport_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new Microsoft.Win32.SaveFileDialog { Title = "Сохранить отчет", Filter = "Таблица CSV для Excel|*.csv", FileName = $"IRGIZBAYEV_LAW_report_{DateTime.Now:yyyyMMdd}.csv", AddExtension = true, DefaultExt = ".csv" };
+        if (picker.ShowDialog(this) != true) return;
+        try
+        {
+            await using var db = CreateDb();
+            var lines = new List<string> { "Раздел;Дата;Номер;Клиент;Название;Статус;Сумма, ₸" };
+            static string Cell(string? value) => "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
+            var clients = await db.Clients.AsNoTracking().Where(x => !x.IsArchived).OrderBy(x => x.FullName).ToListAsync();
+            foreach (var x in clients) lines.Add(string.Join(";", "Клиенты", "", "", Cell(x.FullName), "", "Активен", ""));
+            var cases = await db.Cases.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderBy(x => x.CaseNumber).ToListAsync();
+            foreach (var x in cases) lines.Add(string.Join(";", "Судебные дела", x.Year, Cell(x.CaseNumber), Cell(x.Client?.FullName), Cell(x.Title), Cell(x.CourtName), (x.ServicePrice / 100m).ToString("N2", CultureInfo.CurrentCulture)));
+            var assignments = await db.Assignments.AsNoTracking().Include(x => x.Client).Where(x => !x.IsVoided).OrderBy(x => x.AssignmentNumber).ToListAsync();
+            foreach (var x in assignments) lines.Add(string.Join(";", "Отдельные поручения", x.Year, Cell(x.AssignmentNumber), Cell(x.Client?.FullName), Cell(x.Title), Cell(ContractStatusName(x.ContractStatus)), (x.ServicePrice / 100m).ToString("N2", CultureInfo.CurrentCulture)));
+            var deadlines = await db.Deadlines.AsNoTracking().OrderBy(x => x.DueDate).ToListAsync();
+            foreach (var x in deadlines) lines.Add(string.Join(";", "Сроки", Cell(x.DueDate), "", "", Cell(x.Title), Cell(StatusName(x.Status)), ""));
+            var payments = await (from p in db.Payments.AsNoTracking() join c in db.Clients.AsNoTracking() on p.ClientId equals c.ClientId orderby p.PaymentDate select new { p.PaymentDate, c.FullName, p.Amount, p.ReceivedBy }).ToListAsync();
+            foreach (var x in payments) lines.Add(string.Join(";", "Платежи", Cell(x.PaymentDate), "", Cell(x.FullName), "", x.ReceivedBy == "User" ? "Пользователю" : "Партнеру", (x.Amount / 100m).ToString("N2", CultureInfo.CurrentCulture)));
+            await File.WriteAllLinesAsync(picker.FileName, lines, new System.Text.UTF8Encoding(true));
+            MessageBox.Show($"Отчет сохранен: {picker.FileName}", "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ShowError("Не удалось сохранить отчет", ex); }
     }
 
     private async void CreateBackup_Click(object sender, RoutedEventArgs e)
