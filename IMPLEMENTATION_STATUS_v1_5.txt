@@ -2,49 +2,43 @@ IRGIZBAYEV LAW — IMPLEMENTATION STATUS v1.5
 Date: 2026-12-17
 
 Scope of this increment
-- Fixed WPF navigation resource lookup by moving Window.Resources before the controls that use StaticResource NavButton.
+- Fixed WPF navigation resource lookup by moving Window.Resources before controls that use StaticResource NavButton.
 - Separated database initialization errors from window creation/show errors.
-- Made client search case-insensitive for Russian/Cyrillic and Latin text in client name, IIN and contacts.
-- Error dialogs now include Exception.ToString() output for full stack trace and inner exception details.
+- Error dialogs display Exception.ToString() with full stack trace and inner exception details.
+- Made client search case-insensitive for Cyrillic and Latin text in client names, IIN and contacts.
 
-Repository baseline
+Repository baseline and review
 - Default branch: main
 - Baseline commit: d07b26b38400d9145e6f3396ae4d1fd55fbf0330
 - Working branch: fix/startup-staticresource-diagnostics
 - Pull request: https://github.com/inklawyer/IrgizbayevLaw/pull/1
-- Source revision containing the startup fixes and README update: f56fbce647d65163e71b28ee0c6e6aac61bf638e. This status file was added in the next commit.
+- Source and test revision verified by CI: 37411b1f1561ef5a8b4f2694164c81d2b70df399
 
-Validation
-- GitHub Actions Windows workflow passed:
-  - SQLite schema and source structure checks.
-  - NuGet restore.
-  - Full Release solution build.
-  - Automated tests.
-  - Self-contained win-x64 publish.
-  - Inno Setup installer build.
-  - Artifact upload (IrgizbayevLaw-Windows-x64).
-- Workflow run: https://github.com/inklawyer/IrgizbayevLaw/actions/runs/49981899008
+Automated Windows validation
+- Schema and source-structure checks: passed.
+- NuGet restore: passed.
+- Full Release solution build: passed.
+- Automated tests, including uppercase, lowercase and mixed-case Cyrillic client search: passed.
+- Self-contained win-x64 publish: passed.
+- Inno Setup installer build and artifact upload: passed.
+- Workflow: https://github.com/inklawyer/IrgizbayevLaw/actions/runs/49986314309
 
-Not yet verified
-- Repeat launch of the installed application: user confirmed it opened a second time on 2026-12-17.
-- Client registry screen opened and loaded successfully; it displayed 0 records in the fresh database on 2026-12-17.
-- The Add Client dialog opened successfully. With user approval, a clearly marked fictitious client `ТЕСТОВЫЙ КЛИЕНТ` was saved on 2026-12-17; optional personal fields were left blank.
-- The court cases registry screen opened successfully; no test records were created.
-- The standalone assignments registry screen opened successfully; no test records were created.
-- The deadlines registry screen opened successfully; no test records were created.
-- Data retention after saving a record has not yet been tested (no test record was added).
-- Core user scenarios with test data (client, matter, assignment, deadline, document and payment).
-- The original StaticResourceExtension error is resolved at runtime: the user confirmed the first installed launch on Windows on 2026-12-17 and provided a screenshot of the loaded main window. The screenshot shows an empty new database (all counters are zero).
+Manual checks on the user's Windows computer
+- First and repeat launches of the installed app: passed.
+- Client, court cases, assignments and deadlines list screens opened.
+- Add Client dialog opened.
+- With user approval, one fictitious client named ТЕСТОВЫЙ КЛИЕНТ was created with all optional personal fields left blank.
+- On the previously installed build, the user confirmed search only found the client when the query used matching uppercase letters.
+
+Still pending
+- Install the updated artifact and manually confirm that lowercase and mixed-case Cyrillic search finds ТЕСТОВЫЙ КЛИЕНТ.
+- Close and reopen the updated application, then confirm the test client remains in the database.
+- Verify create/search scenarios for cases, assignments and deadlines.
+- Verify document and finance workflows and remaining acceptance criteria.
+- The new icon improvement has not been implemented; the executable and installer do not yet define a branded .ico.
 
 Acceptance status
-- Source changes: completed on the working branch.
-- Windows CI build and automated tests: passed.
-- Installer artifact: created by CI.
-- First installed application launch: confirmed by the user on Windows on 2026-12-17.
-- Repeat launch: passed.
-- Client registry loading, dialog opening and client creation with fictitious data: passed. Search behavior is covered by passing automated tests; manual lowercase search in the new installed build and persistence after restart remain pending.
-- Court cases registry screen opening: passed; case creation/search and numbering remain pending.
-- Standalone assignments registry screen opening: passed; assignment creation/search and numbering remain pending.
-- Deadlines registry screen opening: passed; deadline creation, linking and status behavior remain pending.
-- Other core user scenarios: pending.
-- Pull request remains a draft until remaining runtime acceptance checks are complete.
+- Startup fix: confirmed by successful first and repeat Windows launches.
+- Updated client search: source and automated tests passed; manual retest in the updated installation is pending.
+- Test record persistence after restart: pending.
+- Pull request remains a draft until the remaining runtime acceptance checks are complete.
