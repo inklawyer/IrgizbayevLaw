@@ -85,9 +85,9 @@ public sealed class WorkRegistrySearchTests
 
         Assert.Single(casesByTitle);
         Assert.Single(casesByNumber);
-        Assert.Single(casesByClient);
+        Assert.Equal(2, casesByClient.Count);
         Assert.Single(assignmentsByTitle);
-        Assert.Single(assignmentsByClient);
+        Assert.Equal(2, assignmentsByClient.Count);
         Assert.Equal("2026-ГД-001", Assert.Single(currentYearCases).CaseNumber);
         Assert.Equal("2025-ГД-001", Assert.Single(priorYearCases).CaseNumber);
         Assert.Equal(2, allYearCases.Count);
