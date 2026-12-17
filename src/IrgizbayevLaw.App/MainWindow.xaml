@@ -51,7 +51,7 @@
                         <Border Background="White" CornerRadius="8" Padding="18"><StackPanel><TextBlock Text="Отдельные поручения" Foreground="#687784"/><TextBlock x:Name="AssignmentCountText" Text="0" FontSize="28" FontWeight="SemiBold" Margin="0,8,0,0"/></StackPanel></Border>
                     </UniformGrid>
                     <Border Grid.Row="1" Background="White" CornerRadius="8" Padding="24">
-                        <StackPanel><TextBlock Text="Рабочая область" FontSize="19" FontWeight="SemiBold"/><TextBlock Text="Подключены локальная база данных, реестр клиентов и контроль сроков. Остальные разделы будут подключаться последовательно." Foreground="#687784" TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel>
+                        <StackPanel><TextBlock Text="Рабочая область" FontSize="19" FontWeight="SemiBold"/><TextBlock Text="Ближайшие и просроченные сроки" FontWeight="SemiBold" Margin="0,14,0,0"/><TextBlock x:Name="HomeDeadlinesText" Text="Загрузка сроков…" Foreground="#687784" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel>
                     </Border>
                 </Grid>
                 <Grid x:Name="ClientsPage" Visibility="Collapsed">
@@ -177,6 +177,12 @@
                 <Grid x:Name="SettingsPage" Visibility="Collapsed">
                     <Border Background="White" CornerRadius="8" Padding="24">
                         <StackPanel>
+                            <TextBlock Text="Напоминания о сроках" FontSize="19" FontWeight="SemiBold"/>
+                            <TextBlock Text="Укажите, за сколько дней показывать напоминание. Используйте числа через запятую; 0 означает день срока." Foreground="#687784" TextWrapping="Wrap" Margin="0,10,0,8"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,22">
+                                <TextBox x:Name="ReminderDaysBox" Width="240" Height="34" VerticalContentAlignment="Center" Padding="8,0"/>
+                                <Button Content="Сохранить" Width="110" Height="34" Margin="8,0,0,0" Click="SaveReminderSettings_Click"/>
+                            </StackPanel>
                             <TextBlock Text="Резервные копии" FontSize="19" FontWeight="SemiBold"/>
                             <TextBlock Text="Копия включает базу данных и документы. Восстановление сначала проверяет архив и просит подтверждение." Foreground="#687784" TextWrapping="Wrap" Margin="0,10,0,16"/>
                             <StackPanel Orientation="Horizontal">
