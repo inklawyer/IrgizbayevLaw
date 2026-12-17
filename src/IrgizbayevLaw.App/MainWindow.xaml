@@ -90,7 +90,7 @@
                 <Grid x:Name="CasesPage" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" Margin="0,0,0,12">
-                        <Button Content="Добавить судебное дело" Width="190" Height="34" Click="AddCase_Click"/>
+                        <Button Content="Добавить судебное дело" Width="190" Height="34" Click="AddCase_Click"/><Button Content="Редактировать выбранное" Width="180" Height="34" Margin="8,0,0,0" Click="EditCase_Click"/>
                         <Button Content="Обновить" Width="100" Height="34" Margin="8,0,0,0" Click="RefreshCases_Click"/>
                         <TextBlock x:Name="CaseResultText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
                     </DockPanel>
@@ -108,7 +108,7 @@
                 <Grid x:Name="AssignmentsPage" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" Margin="0,0,0,12">
-                        <Button Content="Добавить поручение" Width="170" Height="34" Click="AddAssignment_Click"/>
+                        <Button Content="Добавить поручение" Width="170" Height="34" Click="AddAssignment_Click"/><Button Content="Редактировать выбранное" Width="180" Height="34" Margin="8,0,0,0" Click="EditAssignment_Click"/>
                         <Button Content="Обновить" Width="100" Height="34" Margin="8,0,0,0" Click="RefreshAssignments_Click"/>
                         <TextBlock x:Name="AssignmentResultText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
                     </DockPanel>
