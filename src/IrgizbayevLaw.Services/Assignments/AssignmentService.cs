@@ -49,11 +49,11 @@ public sealed class AssignmentService(PracticeDbContext db)
     }
 
     public async Task<List<Assignment>> SearchAsync(string? query, int take = 1000,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int? year = null)
     {
         take = Math.Clamp(take, 1, 5000);
         var items = await db.Assignments.AsNoTracking().Include(x => x.Client)
-            .Where(x => !x.IsVoided)
+            .Where(x => !x.IsVoided && (!year.HasValue || x.Year == year.Value))
             .OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo)
             .ToListAsync(cancellationToken);
 
@@ -66,6 +66,21 @@ public sealed class AssignmentService(PracticeDbContext db)
                 ContainsIgnoreCase(x.Client?.FullName, term))
             .Take(take)
             .ToList();
+    }
+
+    public async Task UpdateDetailsAsync(long assignmentId, string title, string contractStatus, long servicePrice, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Укажите содержание поручения.");
+        if (servicePrice < 0) throw new ArgumentOutOfRangeException(nameof(servicePrice));
+        if (!new[] { "None", "Planned", "Signed" }.Contains(contractStatus))
+            throw new ArgumentException("Недопустимый статус договора.");
+        var item = await db.Assignments.SingleOrDefaultAsync(x => x.AssignmentId == assignmentId && !x.IsVoided, cancellationToken)
+            ?? throw new KeyNotFoundException("Поручение не найдено или аннулировано.");
+        item.Title = title.Trim();
+        item.ContractStatus = contractStatus;
+        item.ServicePrice = servicePrice;
+        item.UpdatedAt = DateTimeOffset.UtcNow.ToString("O");
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     public Task<List<Assignment>> GetByClientAsync(long clientId, CancellationToken cancellationToken = default) =>

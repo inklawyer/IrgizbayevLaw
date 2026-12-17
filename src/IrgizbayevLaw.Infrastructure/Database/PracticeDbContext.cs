@@ -7,6 +7,7 @@ public sealed class PracticeDbContext(DbContextOptions<PracticeDbContext> option
 {
     public DbSet<Client> Clients => Set<Client>();
     public DbSet<ClientContact> ClientContacts => Set<ClientContact>();
+    public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<LegalCase> Cases => Set<LegalCase>();
     public DbSet<Assignment> Assignments => Set<Assignment>();
     public DbSet<FinancialTerm> FinancialTerms => Set<FinancialTerm>();
@@ -45,6 +46,17 @@ public sealed class PracticeDbContext(DbContextOptions<PracticeDbContext> option
             entity.HasKey(x => x.ContactId);
             entity.Property(x => x.ContactType).IsRequired();
             entity.Property(x => x.ContactValue).IsRequired();
+        });
+
+        modelBuilder.Entity<Contract>(entity =>
+        {
+            entity.ToTable("Contracts");
+            entity.HasKey(x => x.ContractId);
+            entity.Property(x => x.SignedBy).IsRequired();
+            entity.Property(x => x.Status).IsRequired();
+            entity.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.ClientId);
         });
 
         modelBuilder.Entity<LegalCase>(entity =>

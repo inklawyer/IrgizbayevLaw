@@ -55,11 +55,11 @@ public sealed class CaseService(PracticeDbContext db)
     }
 
     public async Task<List<LegalCase>> SearchAsync(string? query, int take = 1000,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int? year = null)
     {
         take = Math.Clamp(take, 1, 5000);
         var items = await db.Cases.AsNoTracking().Include(x => x.Client)
-            .Where(x => !x.IsVoided)
+            .Where(x => !x.IsVoided && (!year.HasValue || x.Year == year.Value))
             .OrderByDescending(x => x.Year).ThenByDescending(x => x.SequenceNo)
             .ToListAsync(cancellationToken);
 
@@ -72,6 +72,22 @@ public sealed class CaseService(PracticeDbContext db)
                 ContainsIgnoreCase(x.Client?.FullName, term))
             .Take(take)
             .ToList();
+    }
+
+    public async Task UpdateDetailsAsync(long caseId, string title, string? courtName, string contractStatus, long servicePrice, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Укажите наименование дела.");
+        if (servicePrice < 0) throw new ArgumentOutOfRangeException(nameof(servicePrice));
+        if (!new[] { "None", "Planned", "Signed" }.Contains(contractStatus))
+            throw new ArgumentException("Недопустимый статус договора.");
+        var item = await db.Cases.SingleOrDefaultAsync(x => x.CaseId == caseId && !x.IsVoided, cancellationToken)
+            ?? throw new KeyNotFoundException("Судебное дело не найдено или аннулировано.");
+        item.Title = title.Trim();
+        item.CourtName = Clean(courtName);
+        item.ContractStatus = contractStatus;
+        item.ServicePrice = servicePrice;
+        item.UpdatedAt = DateTimeOffset.UtcNow.ToString("O");
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     public Task<List<LegalCase>> GetByClientAsync(long clientId, CancellationToken cancellationToken = default) =>
