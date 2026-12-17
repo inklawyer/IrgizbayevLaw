@@ -28,7 +28,7 @@ Manual checks on the user's Windows computer
 - Client, court cases, assignments and deadlines list screens opened.
 - Add Client dialog opened.
 - With user approval, one fictitious client named ТЕСТОВЫЙ КЛИЕНТ was created with all optional personal fields left blank.
-- On the previously installed build, the user confirmed search only found the client when the query used matching uppercase letters.
+- On the previously installed build, search required matching uppercase letters. After installing the updated build, the user confirmed that lowercase `тестовый клиент` finds `ТЕСТОВЫЙ КЛИЕНТ`.
 
 Still pending
 - Install the updated artifact and manually confirm that lowercase and mixed-case Cyrillic search finds ТЕСТОВЫЙ КЛИЕНТ.
