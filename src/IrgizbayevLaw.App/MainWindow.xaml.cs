@@ -380,15 +380,23 @@ public partial class MainWindow : Window
                 $"Восстановить данные из выбранной копии? Текущая база и архив документов будут заменены.\n\nДата копии: {preview.CreatedAt.LocalDateTime:g}\nДокументов: {preview.DocumentFileCount}\nРазмер документов: {preview.DocumentBytes:N0} байт\n\nПеред продолжением закройте открытые окна файлов и документов.",
                 "Подтверждение восстановления", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (confirm != MessageBoxResult.Yes) return;
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            await service.RestoreAsync(picker.FileName);
-            var restart = MessageBox.Show("Восстановление завершено. Перезапустить программу сейчас?", "IRGIZBAYEV LAW",
-                MessageBoxButton.YesNo, MessageBoxImage.Information);
-            if (restart == MessageBoxResult.Yes && Environment.ProcessPath is string executable)
+            var executable = Environment.ProcessPath
+                ?? throw new InvalidOperationException("Не удалось определить файл запуска программы.");
+            var startInfo = new ProcessStartInfo(executable)
             {
-                Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true });
-                Application.Current.Shutdown();
-            }
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            startInfo.ArgumentList.Add("--restore-after-exit");
+            startInfo.ArgumentList.Add(picker.FileName);
+            startInfo.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+            Process.Start(startInfo)
+                ?? throw new InvalidOperationException("Не удалось запустить восстановление.");
+
+            MessageBox.Show(
+                "Программа сейчас закроется. Восстановление выполнится после закрытия, затем программа откроется автоматически. Не запускайте её вручную во время восстановления.",
+                "Восстановление резервной копии", MessageBoxButton.OK, MessageBoxImage.Information);
+            Application.Current.Shutdown();
         }
         catch (Exception ex) { ShowError("Не удалось восстановить резервную копию", ex); }
     }
