@@ -186,6 +186,15 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+                <Grid x:Name="ReportsPage" Visibility="Collapsed">
+                    <Border Background="White" CornerRadius="8" Padding="24">
+                        <StackPanel>
+                            <TextBlock Text="Сводка по практике" FontSize="19" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="ReportSummaryText" Foreground="#687784" TextWrapping="Wrap" Margin="0,12,0,18"/>
+                            <Button Content="Сохранить подробный отчет для Excel…" Width="290" Height="36" HorizontalAlignment="Left" Click="ExportReport_Click"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
                 <Border x:Name="ComingSoonPage" Visibility="Collapsed" Background="White" CornerRadius="8" Padding="24">
                     <StackPanel><TextBlock x:Name="ComingSoonTitle" Text="Раздел" FontSize="19" FontWeight="SemiBold"/><TextBlock Text="Раздел предусмотрен архитектурой. Подключение выполняется поэтапно после проверки текущих модулей." Foreground="#687784" TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel>
                 </Border>
