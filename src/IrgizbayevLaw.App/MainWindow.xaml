@@ -157,6 +157,23 @@
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>
+                <Grid x:Name="ContractsPage" Visibility="Collapsed">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                        <Button Content="Добавить договор" Width="160" Height="34" Click="AddContract_Click"/>
+                        <TextBlock x:Name="ContractResultText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#687784"/>
+                    </DockPanel>
+                    <DataGrid x:Name="ContractsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Номер" Binding="{Binding ContractNumber}" Width="*"/>
+                            <DataGridTextColumn Header="Дата" Binding="{Binding ContractDate}" Width="*"/>
+                            <DataGridTextColumn Header="Клиент" Binding="{Binding ClientName}" Width="2*"/>
+                            <DataGridTextColumn Header="Заключен" Binding="{Binding SignedBy}" Width="*"/>
+                            <DataGridTextColumn Header="Сумма, ₸" Binding="{Binding Amount}" Width="*"/>
+                            <DataGridTextColumn Header="Статус" Binding="{Binding StatusText}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
                 <Border x:Name="ComingSoonPage" Visibility="Collapsed" Background="White" CornerRadius="8" Padding="24">
                     <StackPanel><TextBlock x:Name="ComingSoonTitle" Text="Раздел" FontSize="19" FontWeight="SemiBold"/><TextBlock Text="Раздел предусмотрен архитектурой. Подключение выполняется поэтапно после проверки текущих модулей." Foreground="#687784" TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel>
                 </Border>
