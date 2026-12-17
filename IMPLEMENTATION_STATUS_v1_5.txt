@@ -27,7 +27,7 @@ Validation
 Not yet verified
 - Repeat launch of the installed application: user confirmed it opened a second time on 2026-12-17.
 - Client registry screen opened and loaded successfully; it displayed 0 records in the fresh database on 2026-12-17.
-- The Add Client dialog opened successfully; no test client was saved.
+- The Add Client dialog opened successfully. With user approval, a clearly marked fictitious client `ТЕСТОВЫЙ КЛИЕНТ` was saved on 2026-12-17; optional personal fields were left blank.
 - The court cases registry screen opened successfully; no test records were created.
 - The standalone assignments registry screen opened successfully; no test records were created.
 - The deadlines registry screen opened successfully; no test records were created.
@@ -41,7 +41,7 @@ Acceptance status
 - Installer artifact: created by CI.
 - First installed application launch: confirmed by the user on Windows on 2026-12-17.
 - Repeat launch: passed.
-- Client registry loading and Add Client dialog opening: passed; client creation/search and data retention remain pending.
+- Client registry loading, dialog opening and client creation with fictitious data: passed. Search and persistence after restart remain pending.
 - Court cases registry screen opening: passed; case creation/search and numbering remain pending.
 - Standalone assignments registry screen opening: passed; assignment creation/search and numbering remain pending.
 - Deadlines registry screen opening: passed; deadline creation, linking and status behavior remain pending.
