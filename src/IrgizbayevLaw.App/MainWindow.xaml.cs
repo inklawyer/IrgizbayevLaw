@@ -166,7 +166,12 @@ public partial class MainWindow : Window
             var cases = await db.Cases.CountAsync(x => !x.IsVoided);
             var assignments = await db.Assignments.CountAsync(x => !x.IsVoided);
             var deadlines = await db.Deadlines.CountAsync(x => x.Status != "Completed" && x.Status != "Cancelled");
-            var documents = await Microsoft.Data.Sqlite.SqliteConnection.OpenAsync;
+            await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_databasePath};Foreign Keys=True");
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM Documents WHERE IsVoided=0;";
+            var documents = Convert.ToInt64(await command.ExecuteScalarAsync());
+            ReportSummaryText.Text = $"Клиенты: {clients}   |   Дела: {cases}   |   Поручения: {assignments}   |   Открытые сроки: {deadlines}   |   Документы в архиве: {documents}";
         }
         catch (Exception ex) { ShowError("Не удалось подготовить сводку", ex); }
     }
