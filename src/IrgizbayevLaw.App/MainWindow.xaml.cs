@@ -422,7 +422,8 @@ public partial class MainWindow : Window
         "IRGIZBAYEV LAW", MessageBoxButton.OK, MessageBoxImage.Error);
 
     private sealed record ClientRow(long ClientId, string FullName, string Iin, string BirthDate, string Contacts, string Address);
-    private sealed record DocumentRow(long DocumentId, string FileName, string LinkedTo, long FileSize, string Sha256, string RelativePath);\n    private sealed record DeadlineRow(long DeadlineId, string Title, string DueDate, string StatusText, string LinkText, string Description);
+    private sealed record DocumentRow(long DocumentId, string FileName, string LinkedTo, long FileSize, string Sha256, string RelativePath);
+    private sealed record DeadlineRow(long DeadlineId, string Title, string DueDate, string StatusText, string LinkText, string Description);
     private sealed record CaseRow(long CaseId, string CaseNumber, string ClientName, string CategoryName, string Title, string CourtName, int Year, long ServicePrice, string ContractStatusText);
     private sealed record AssignmentRow(long AssignmentId, string AssignmentNumber, string ClientName, string Title, int Year, long ServicePrice, string ContractStatusText);
 }
